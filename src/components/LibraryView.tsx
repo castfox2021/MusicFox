@@ -7,6 +7,7 @@ import { formatTime } from '../utils/format';
 interface LibraryViewProps {
   playlists: Playlist[];
   likedTracks: Track[];
+  recentlyPlayedTracks: Track[];
   savedAlbums: Album[];
   followedArtists: Artist[];
   onOpenDetail: (detail: DetailView) => void;
@@ -15,11 +16,12 @@ interface LibraryViewProps {
   onCreatePlaylist: () => void;
 }
 
-type LibFilter = '재생목록' | '노래' | '앨범' | '아티스트';
+type LibFilter = '재생목록' | '노래' | '앨범' | '아티스트' | '최근 기록';
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
   playlists,
   likedTracks,
+  recentlyPlayedTracks,
   savedAlbums,
   followedArtists,
   onOpenDetail,
@@ -33,7 +35,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     <div className="px-6 md:px-10 py-6 space-y-6 pb-14">
       {/* Filter Chips */}
       <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
-        {(['재생목록', '노래', '앨범', '아티스트'] as LibFilter[]).map((tab) => (
+        {(['재생목록', '노래', '앨범', '아티스트', '최근 기록'] as LibFilter[]).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -196,26 +198,61 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
       {filter === '아티스트' && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-5">
-          {followedArtists.map((art) => (
+          {followedArtists.length === 0 ? (
+            <p className="col-span-full text-sm text-[#aaaaaa] py-8">
+              구독 중인 아티스트가 없습니다. 아티스트 페이지에서 구독을 눌러보세요.
+            </p>
+          ) : (
+            followedArtists.map((art) => (
+              <button
+                key={art.id}
+                type="button"
+                onClick={() => onOpenDetail({ kind: 'artist', id: art.id })}
+                className="flex flex-col items-center text-center cursor-pointer group"
+              >
+                <div className="w-32 h-32 rounded-full overflow-hidden ring-1 ring-white/15">
+                  <Artwork
+                    accentColor={art.accentColor}
+                    secondaryColor={art.secondaryColor}
+                    pattern="minimal"
+                    size="full"
+                    rounded="full"
+                  />
+                </div>
+                <div className="mt-3 text-sm font-medium text-white group-hover:underline">
+                  {art.name}
+                </div>
+                <div className="text-xs text-[#aaaaaa]">{art.subscribers}</div>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {filter === '최근 기록' && (
+        <div className="space-y-1">
+          {recentlyPlayedTracks.map((track) => (
             <button
-              key={art.id}
+              key={track.id}
               type="button"
-              onClick={() => onOpenDetail({ kind: 'artist', id: art.id })}
-              className="flex flex-col items-center text-center cursor-pointer group"
+              onClick={() => onPlayTrack(track, recentlyPlayedTracks)}
+              className="w-full flex items-center gap-3.5 p-2.5 rounded-lg hover:bg-white/[0.08] text-left transition-colors cursor-pointer"
             >
-              <div className="w-32 h-32 rounded-full overflow-hidden ring-1 ring-white/15">
-                <Artwork
-                  accentColor={art.accentColor}
-                  secondaryColor={art.secondaryColor}
-                  pattern="minimal"
-                  size="full"
-                  rounded="full"
-                />
+              <Artwork
+                accentColor={track.accentColor}
+                secondaryColor={track.secondaryColor}
+                pattern={track.artPattern}
+                size="sm"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-white truncate">{track.title}</div>
+                <div className="text-xs text-[#aaaaaa] truncate">
+                  {track.artist} • {track.album}
+                </div>
               </div>
-              <div className="mt-3 text-sm font-medium text-white group-hover:underline">
-                {art.name}
-              </div>
-              <div className="text-xs text-[#aaaaaa]">{art.subscribers}</div>
+              <span className="text-xs text-[#aaaaaa] tabular-nums">
+                {formatTime(track.durationSec)}
+              </span>
             </button>
           ))}
         </div>

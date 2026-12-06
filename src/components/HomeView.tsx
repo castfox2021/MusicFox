@@ -9,6 +9,7 @@ interface HomeViewProps {
   selectedMood: MoodFilter;
   onSelectMood: (mood: MoodFilter) => void;
   tracks: Track[];
+  recentlyPlayedTracks: Track[];
   albums: Album[];
   artists: Artist[];
   playlists: Playlist[];
@@ -32,6 +33,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   selectedMood,
   onSelectMood,
   tracks,
+  recentlyPlayedTracks,
   albums,
   artists,
   playlists,
@@ -57,7 +59,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const aiShowcaseTracks = filteredTracks.filter((t) => t.isAiGenerated).slice(0, 4);
   const quickPicks = filteredTracks.slice(0, 12);
-  const listenAgain = filteredTracks.slice(0, 6);
+  const listenAgain = (
+    selectedMood === '전체' && recentlyPlayedTracks.length > 0
+      ? recentlyPlayedTracks
+      : filteredTracks
+  ).slice(0, 6);
 
   return (
     <div className="pb-12">

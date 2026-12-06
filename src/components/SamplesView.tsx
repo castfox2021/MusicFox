@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ChevronUp, ChevronDown, ThumbsUp, ListPlus, Play, Pause } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ChevronUp, ChevronDown, ThumbsUp, ListPlus, Play, Pause, Sparkles } from 'lucide-react';
 import type { Track } from '../types/music';
 import { Artwork } from './Artwork';
 
@@ -25,6 +25,9 @@ export const SamplesView: React.FC<SamplesViewProps> = ({
   onAddToPlaylist,
 }) => {
   const [index, setIndex] = useState(0);
+  const lastWheelRef = useRef(0);
+  const touchStartYRef = useRef<number | null>(null);
+
   const track = tracks[index % tracks.length];
   if (!track) return null;
 
@@ -43,19 +46,51 @@ export const SamplesView: React.FC<SamplesViewProps> = ({
     onPlayTrack(tracks[nextIdx], tracks);
   };
 
+  const handleWheel = (e: React.WheelEvent) => {
+    const now = Date.now();
+    if (now - lastWheelRef.current < 450) return;
+    if (Math.abs(e.deltaY) > 25) {
+      lastWheelRef.current = now;
+      if (e.deltaY > 0) goNext();
+      else goPrev();
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartYRef.current === null) return;
+    const endY = e.changedTouches[0]?.clientY ?? touchStartYRef.current;
+    const diff = touchStartYRef.current - endY;
+    touchStartYRef.current = null;
+    if (diff > 50) goNext();
+    else if (diff < -50) goPrev();
+  };
+
   return (
-    <div className="h-full flex items-center justify-center px-6 py-6 relative">
+    <div
+      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="h-full flex items-center justify-center px-6 py-6 relative select-none"
+    >
       <div className="flex items-center gap-6">
         {/* Vertical Sample Card */}
         <div
-          className="relative w-[340px] sm:w-[390px] h-[540px] rounded-2xl overflow-hidden shadow-2xl border border-white/15 flex flex-col justify-between p-6"
+          className="relative w-[340px] sm:w-[390px] h-[550px] rounded-2xl overflow-hidden shadow-2xl border border-white/15 flex flex-col justify-between p-6"
           style={{
             background: `linear-gradient(160deg, ${track.accentColor}88, ${track.secondaryColor} 70%, #050505 100%)`,
           }}
         >
           <div className="flex items-center justify-between">
-            <span className="px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-xs font-medium text-white">
-              샘플 • {track.genre}
+            <span className="px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5">
+              {track.isAiGenerated && <Sparkles className="w-3 h-3 text-[#fbbf24]" />}
+              <span>
+                샘플 • {track.aiTool ? `${track.aiTool} • ` : ''}
+                {track.genre}
+              </span>
             </span>
             <span className="text-xs text-white/80 tabular-nums">
               {index + 1} / {tracks.length}
@@ -63,7 +98,7 @@ export const SamplesView: React.FC<SamplesViewProps> = ({
           </div>
 
           <div className="flex flex-col items-center my-auto">
-            <div className="w-56 h-56 rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/20">
+            <div className="w-52 h-52 rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/20">
               <Artwork
                 accentColor={track.accentColor}
                 secondaryColor={track.secondaryColor}
@@ -74,6 +109,12 @@ export const SamplesView: React.FC<SamplesViewProps> = ({
               />
             </div>
 
+            {track.aiPrompt && (
+              <p className="mt-4 px-3 py-1.5 rounded-lg bg-black/40 text-[11px] text-white/85 text-center line-clamp-2 max-w-[300px]">
+                "{track.aiPrompt}"
+              </p>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -83,7 +124,7 @@ export const SamplesView: React.FC<SamplesViewProps> = ({
                   onPlayTrack(track, tracks);
                 }
               }}
-              className="mt-6 px-6 py-2.5 rounded-full bg-white text-black font-semibold text-sm flex items-center gap-2 hover:scale-105 transition-transform cursor-pointer shadow-lg"
+              className="mt-4 px-6 py-2.5 rounded-full bg-white text-black font-semibold text-sm flex items-center gap-2 hover:scale-105 transition-transform cursor-pointer shadow-lg"
             >
               {isThisPlaying ? (
                 <>

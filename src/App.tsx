@@ -54,6 +54,15 @@ export function App() {
   const [playlists, setPlaylists] = useState<Playlist[]>(INITIAL_PLAYLISTS);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set(['trk-1', 'trk-2', 'trk-4']));
   const [dislikedIds, setDislikedIds] = useState<Set<string>>(() => new Set());
+  const [subscribedArtistIds, setSubscribedArtistIds] = useState<Set<string>>(
+    () => new Set(['art-fox-noir', 'art-neon-seoul'])
+  );
+  const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>([
+    'trk-1',
+    'trk-2',
+    'trk-4',
+    'trk-3',
+  ]);
 
   const [user, setUser] = useState<UserAccount>({
     loggedIn: true,
@@ -217,6 +226,7 @@ export function App() {
     setCurrentTrack(track);
     setCurrentTime(0);
     setIsPlaying(true);
+    setRecentlyPlayedIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 12));
     audioEngine.start(track, 0);
 
     if (user.tier !== 'premium') {
@@ -509,6 +519,20 @@ export function App() {
     });
   };
 
+  const toggleSubscribeArtist = (artistId: string) => {
+    setSubscribedArtistIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(artistId)) {
+        next.delete(artistId);
+        showToast('아티스트 구독이 취소되었습니다.');
+      } else {
+        next.add(artistId);
+        showToast('아티스트를 구독했습니다!');
+      }
+      return next;
+    });
+  };
+
   const handleShareTrack = (track: Track) => {
     const shareUrl = `https://musicfox.live/?track=${encodeURIComponent(track.id)}`;
     if (navigator.clipboard) {
@@ -520,6 +544,14 @@ export function App() {
   const likedTracks = useMemo(
     () => tracks.filter((t) => likedIds.has(t.id)),
     [tracks, likedIds]
+  );
+
+  const recentlyPlayedTracks = useMemo(
+    () =>
+      recentlyPlayedIds
+        .map((id) => tracks.find((t) => t.id === id))
+        .filter((t): t is Track => Boolean(t)),
+    [tracks, recentlyPlayedIds]
   );
 
   const handleSelectTab = (tab: NavTab) => {
@@ -593,12 +625,14 @@ export function App() {
               artists={ARTISTS}
               playlists={playlists}
               likedIds={likedIds}
+              subscribedArtistIds={subscribedArtistIds}
               currentTrackId={currentTrack.id}
               isPlaying={isPlaying}
               onBack={() => setActiveDetail(null)}
               onPlayTrack={playTrack}
               onShufflePlay={handleShufflePlay}
               onToggleLike={toggleLike}
+              onToggleSubscribeArtist={toggleSubscribeArtist}
               onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
               onRemoveFromPlaylist={handleRemoveFromPlaylist}
               onOpenDetail={handleOpenDetail}
@@ -611,6 +645,7 @@ export function App() {
               selectedMood={selectedMood}
               onSelectMood={setSelectedMood}
               tracks={tracks}
+              recentlyPlayedTracks={recentlyPlayedTracks}
               albums={ALBUMS}
               artists={ARTISTS}
               playlists={playlists}
@@ -666,8 +701,9 @@ export function App() {
             <LibraryView
               playlists={playlists}
               likedTracks={likedTracks}
+              recentlyPlayedTracks={recentlyPlayedTracks}
               savedAlbums={ALBUMS}
-              followedArtists={ARTISTS}
+              followedArtists={ARTISTS.filter((a) => subscribedArtistIds.has(a.id))}
               onOpenDetail={handleOpenDetail}
               onPlayPlaylist={handlePlayPlaylist}
               onPlayTrack={playTrack}

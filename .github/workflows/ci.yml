@@ -1,0 +1,32 @@
+name: MusicFox CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  web-and-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Web
+        run: npm ci && npm run build
+      - name: Build Backend
+        working-directory: backend
+        run: npm ci && npm run build
+
+  flutter-analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.29.0"
+      - name: Flutter pub get & analyze
+        working-directory: flutter_app
+        run: flutter pub get && flutter analyze --no-fatal-infos

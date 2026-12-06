@@ -1,7 +1,8 @@
-import React from 'react';
-import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv, Receipt } from 'lucide-react';
 import type { Track, UserAccount } from '../types/music';
 import { Artwork } from './Artwork';
+import { apiGetLedger, type ApiLedgerItem } from '../services/api';
 
 interface CreatorStudioViewProps {
   user: UserAccount;
@@ -22,6 +23,40 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   onTriggerAdTest,
   onRedeemPoints,
 }) => {
+  const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
+
+  useEffect(() => {
+    void apiGetLedger().then((rows) => {
+      if (rows && rows.length > 0) {
+        setLedger(rows);
+      } else {
+        setLedger([
+          {
+            id: 'led-1',
+            kind: 'creator_ad_share',
+            amount_fp_or_won: 4500,
+            description: 'AI 업로드 트랙 광고 수익 배분 (60%)',
+            created_at: '오늘',
+          },
+          {
+            id: 'led-2',
+            kind: 'creator_premium_share',
+            amount_fp_or_won: 7900,
+            description: 'Premium 구독자 스트리밍 풀 정산 (70%)',
+            created_at: '어제',
+          },
+          {
+            id: 'led-3',
+            kind: 'listener_ad_reward',
+            amount_fp_or_won: 15,
+            description: '광고 시청 완료 청취 리워드 (+15 FP)',
+            created_at: '방금 전',
+          },
+        ]);
+      }
+    });
+  }, [user.foxPoints, user.creatorEarningsWon]);
+
   const userUploadedTracks = tracks.filter((t) => t.uploadedByUser);
   const aiTracks = tracks.filter((t) => t.isAiGenerated);
   const displayTracks = userUploadedTracks.length > 0 ? userUploadedTracks : aiTracks.slice(0, 4);
@@ -213,6 +248,38 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* Reward & Revenue Ledger */}
+      <section>
+        <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
+          <Receipt className="w-4 h-4 text-[#fbbf24]" />
+          <span>수익 · 리워드 원장 내역</span>
+        </h2>
+        <div className="rounded-xl border border-white/10 bg-[#141414] divide-y divide-white/[0.06]">
+          {ledger.map((item) => {
+            const isFp = item.kind === 'listener_ad_reward' || item.kind === 'redeem';
+            const positive = item.amount_fp_or_won >= 0;
+            return (
+              <div key={item.id} className="flex items-center justify-between px-4 py-3 text-xs sm:text-sm">
+                <div>
+                  <div className="text-white font-medium">{item.description}</div>
+                  <div className="text-[11px] text-[#aaaaaa] mt-0.5">{item.created_at}</div>
+                </div>
+                <span
+                  className={`font-bold tabular-nums ${
+                    positive ? 'text-[#fbbf24]' : 'text-[#aaaaaa]'
+                  }`}
+                >
+                  {positive ? '+' : ''}
+                  {isFp
+                    ? `${item.amount_fp_or_won.toLocaleString()} FP`
+                    : `₩${item.amount_fp_or_won.toLocaleString()}`}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

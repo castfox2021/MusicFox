@@ -177,3 +177,24 @@ export async function apiPostComment(
     body: JSON.stringify({ body }),
   });
 }
+
+export interface ApiLedgerItem {
+  id: string;
+  kind: 'listener_ad_reward' | 'creator_ad_share' | 'creator_premium_share' | 'redeem';
+  amount_fp_or_won: number;
+  description: string;
+  created_at: string;
+}
+
+export async function apiGetLedger(): Promise<ApiLedgerItem[] | null> {
+  return apiFetch<ApiLedgerItem[]>('/studio/ledger');
+}
+
+export async function apiCreateCheckout(
+  provider: 'stripe' | 'toss'
+): Promise<{ checkoutUrl: string; orderId: string } | null> {
+  return apiFetch<{ checkoutUrl: string; orderId: string }>('/payments/checkout', {
+    method: 'POST',
+    body: JSON.stringify({ provider }),
+  });
+}

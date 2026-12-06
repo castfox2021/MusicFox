@@ -12,12 +12,14 @@ interface DetailViewPageProps {
   artists: Artist[];
   playlists: Playlist[];
   likedIds: Set<string>;
+  subscribedArtistIds: Set<string>;
   currentTrackId: string | null;
   isPlaying: boolean;
   onBack: () => void;
   onPlayTrack: (track: Track, queue?: Track[]) => void;
   onShufflePlay: (queue: Track[]) => void;
   onToggleLike: (trackId: string) => void;
+  onToggleSubscribeArtist: (artistId: string) => void;
   onAddToPlaylist: (track: Track) => void;
   onRemoveFromPlaylist: (playlistId: string, trackId: string) => void;
   onOpenDetail: (detail: DetailView) => void;
@@ -33,12 +35,14 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
   artists,
   playlists,
   likedIds,
+  subscribedArtistIds,
   currentTrackId,
   isPlaying,
   onBack,
   onPlayTrack,
   onShufflePlay,
   onToggleLike,
+  onToggleSubscribeArtist,
   onAddToPlaylist,
   onRemoveFromPlaylist,
   onOpenDetail,
@@ -159,6 +163,19 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
                 <Shuffle className="w-4 h-4" />
                 <span>셔플</span>
               </button>
+              {detail.kind === 'artist' && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSubscribeArtist(detail.id)}
+                  className={`px-5 py-2.5 rounded-full text-sm font-semibold transition-colors cursor-pointer ${
+                    subscribedArtistIds.has(detail.id)
+                      ? 'bg-white/15 text-white border border-white/25'
+                      : 'bg-[#ff4e45] text-white hover:bg-[#ff3b30]'
+                  }`}
+                >
+                  {subscribedArtistIds.has(detail.id) ? '구독중' : '구독'}
+                </button>
+              )}
             </div>
           </div>
         </div>
