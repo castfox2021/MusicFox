@@ -48,6 +48,8 @@ export interface Track {
   aiTool?: string;
   aiPrompt?: string;
   audioUrl?: string;
+  videoUrl?: string;
+  mediaType?: 'audio' | 'video' | 'both';
   uploadedByUser?: boolean;
   earningsWon?: number;
   adImpressions?: number;

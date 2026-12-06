@@ -169,6 +169,16 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                 rounded="lg"
               />
             </div>
+          ) : currentTrack.videoUrl ? (
+            <div className="w-full max-w-[520px] aspect-video rounded-xl overflow-hidden bg-black ring-1 ring-white/15 shadow-2xl">
+              <video
+                src={currentTrack.videoUrl}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain bg-black"
+              />
+            </div>
           ) : (
             <div className="w-full max-w-[520px] aspect-video rounded-xl overflow-hidden bg-black/80 ring-1 ring-white/15 shadow-2xl">
               <canvas ref={canvasRef} width={520} height={292} className="w-full h-full block" />

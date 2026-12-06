@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X, Upload, Sparkles, Music } from 'lucide-react';
+import { X, Upload, Sparkles, Music, Video } from 'lucide-react';
 import type { MoodFilter, Track } from '../types/music';
 import { MOOD_FILTERS } from '../data/catalog';
+import { uploadMediaFile } from '../services/mediaUpload';
 
 interface UploadAiTrackModalProps {
   isOpen: boolean;
@@ -35,7 +36,10 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const [mood, setMood] = useState<MoodFilter>('휴식');
   const [lyricsText, setLyricsText] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | undefined>(undefined);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [videoFileName, setVideoFileName] = useState<string | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   if (!isOpen) return null;
 
@@ -43,15 +47,41 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
-    setAudioUrl(URL.createObjectURL(file));
+    setAudioFile(file);
     if (!title) {
       setTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleVideoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setVideoFileName(file.name);
+    setVideoFile(file);
+    if (!title) {
+      setTitle(file.name.replace(/\.[^/.]+$/, ''));
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || uploading) return;
+
+    setUploading(true);
+    let audioUrl: string | undefined;
+    let videoUrl: string | undefined;
+    try {
+      if (audioFile) {
+        const res = await uploadMediaFile(audioFile, 'audio');
+        audioUrl = res.previewUrl;
+      }
+      if (videoFile) {
+        const res = await uploadMediaFile(videoFile, 'video');
+        videoUrl = res.previewUrl;
+      }
+    } finally {
+      setUploading(false);
+    }
 
     const palette = [
       ['#ff4e45', '#2b1055'],
@@ -95,6 +125,8 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       aiTool,
       aiPrompt: aiPrompt.trim() || `${genre}, ${mood} mood, created with ${aiTool}`,
       audioUrl,
+      videoUrl,
+      mediaType: audioUrl && videoUrl ? 'both' : videoUrl ? 'video' : 'audio',
       uploadedByUser: true,
       earningsWon: 0,
       adImpressions: 0,
@@ -105,7 +137,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     setAiPrompt('');
     setLyricsText('');
     setFileName(null);
-    setAudioUrl(undefined);
+    setAudioFile(null);
+    setVideoFileName(null);
+    setVideoFile(null);
     onClose();
   };
 
@@ -127,23 +161,42 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
-          {/* Audio File Upload */}
-          <div>
-            <label className="block text-xs text-[#aaaaaa] mb-1.5">
-              오디오 파일 (MP3/WAV, 선택 — 미첨부 시 내장 신스 트랙으로 미리듣기)
-            </label>
-            <label className="flex items-center justify-center gap-2 p-4 rounded-xl border border-dashed border-white/20 hover:border-white/40 bg-white/[0.04] cursor-pointer transition-colors">
-              <Upload className="w-4 h-4 text-[#ff4e45]" />
-              <span className="text-xs text-white/90">
-                {fileName ? `선택됨: ${fileName}` : '내 컴퓨터에서 AI 음악 파일 선택하기'}
-              </span>
-              <input
-                type="file"
-                accept="audio/*"
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </label>
+          {/* Audio & Music Video Upload */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1.5">
+                음악 파일 (MP3/WAV)
+              </label>
+              <label className="flex items-center justify-center gap-2 p-3.5 rounded-xl border border-dashed border-white/20 hover:border-white/40 bg-white/[0.04] cursor-pointer transition-colors">
+                <Upload className="w-4 h-4 text-[#ff4e45] shrink-0" />
+                <span className="text-xs text-white/90 truncate">
+                  {fileName ? fileName : '오디오 파일 선택'}
+                </span>
+                <input
+                  type="file"
+                  accept="audio/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1.5">
+                뮤직비디오 파일 (MP4/WebM, 선택)
+              </label>
+              <label className="flex items-center justify-center gap-2 p-3.5 rounded-xl border border-dashed border-white/20 hover:border-white/40 bg-white/[0.04] cursor-pointer transition-colors">
+                <Video className="w-4 h-4 text-[#3ea6ff] shrink-0" />
+                <span className="text-xs text-white/90 truncate">
+                  {videoFileName ? videoFileName : '뮤직비디오 선택 (최대 500MB+)'}
+                </span>
+                <input
+                  type="file"
+                  accept="video/*"
+                  onChange={handleVideoChange}
+                  className="hidden"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
