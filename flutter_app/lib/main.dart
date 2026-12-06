@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'models/music_models.dart';
+import 'services/admob_service.dart';
 import 'services/api_service.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AdMobService.initialize();
   runApp(const MusicFoxApp());
 }
 
@@ -41,6 +45,8 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   Track _currentTrack = MusicFoxApiService.fallbackTracks.first;
   bool _isPlaying = false;
   bool _showAdBanner = false;
+  BannerAd? _bannerAd;
+  bool _isBannerLoaded = false;
 
   UserAccount _user = const UserAccount(
     displayName: 'FoxCreator',
@@ -54,6 +60,31 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   void initState() {
     super.initState();
     _loadTracks();
+    _loadBannerAd();
+  }
+
+  void _loadBannerAd() {
+    if (_user.tier == MembershipTier.premium) return;
+    _bannerAd = AdMobService.createBannerAd(
+      onAdLoaded: (_) {
+        if (!mounted) return;
+        setState(() => _isBannerLoaded = true);
+      },
+      onAdFailedToLoad: (ad, _) {
+        ad.dispose();
+        if (!mounted) return;
+        setState(() {
+          _bannerAd = null;
+          _isBannerLoaded = false;
+        });
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _bannerAd?.dispose();
+    super.dispose();
   }
 
   Future<void> _loadTracks() async {
@@ -224,6 +255,12 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           Expanded(
             child: _tabIndex == 2 ? _buildStudioView() : _buildHomeView(),
           ),
+          if (_isBannerLoaded && _bannerAd != null && _user.tier == MembershipTier.free)
+            SizedBox(
+              width: _bannerAd!.size.width.toDouble(),
+              height: _bannerAd!.size.height.toDouble(),
+              child: AdWidget(ad: _bannerAd!),
+            ),
           if (_showAdBanner && _user.tier == MembershipTier.free)
             Container(
               color: const Color(0xFF2C1B0E),
