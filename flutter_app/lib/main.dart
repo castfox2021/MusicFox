@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'models/music_models.dart';
 import 'services/admob_service.dart';
 import 'services/api_service.dart';
@@ -134,6 +136,99 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     });
   }
 
+  Future<void> _signInWithGoogle() async {
+    try {
+      final account = await GoogleSignIn(scopes: ['email', 'profile']).signIn();
+      final auth = await account?.authentication;
+      if (auth?.idToken != null) {
+        await _api.loginWithGoogle(auth!.idToken!);
+      }
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${account?.displayName ?? "Google"} 로그인 완료!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Google 로그인 오류: $e')),
+      );
+    }
+  }
+
+  Future<void> _signInWithApple() async {
+    try {
+      final cred = await SignInWithApple.getAppleIDCredential(
+        scopes: [
+          AppleIDAuthorizationScopes.email,
+          AppleIDAuthorizationScopes.fullName,
+        ],
+      );
+      if (cred.identityToken != null) {
+        await _api.loginWithApple(
+          cred.identityToken!,
+          displayName: cred.givenName,
+        );
+      }
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${cred.givenName ?? "Apple"} 로그인 완료!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Apple 로그인 오류: $e')),
+      );
+    }
+  }
+
+  void _openLoginSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF181818),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'MusicFox 소셜 로그인',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: _signInWithGoogle,
+                icon: const Icon(Icons.g_mobiledata, size: 24),
+                label: const Text('Google로 계속하기'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.black,
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white24),
+                ),
+                onPressed: _signInWithApple,
+                icon: const Icon(Icons.apple, size: 20),
+                label: const Text('Apple로 계속하기'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openUploadSheet() {
     final titleCtrl = TextEditingController();
     final promptCtrl = TextEditingController();
@@ -229,6 +324,11 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           ],
         ),
         actions: [
+          IconButton(
+            onPressed: _openLoginSheet,
+            icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
+            tooltip: 'Google / Apple 로그인',
+          ),
           IconButton(
             onPressed: _openUploadSheet,
             icon: const Icon(Icons.upload_rounded, color: Color(0xFFFF4E45)),

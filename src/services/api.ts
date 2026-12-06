@@ -75,6 +75,29 @@ export async function apiLogin(params: {
   return data;
 }
 
+export async function apiGoogleLogin(
+  idToken: string
+): Promise<{ token: string; user: ApiUser } | null> {
+  const data = await apiFetch<{ token: string; user: ApiUser }>('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ id_token: idToken }),
+  });
+  if (data?.token) setAuthToken(data.token);
+  return data;
+}
+
+export async function apiAppleLogin(
+  idToken: string,
+  displayName?: string
+): Promise<{ token: string; user: ApiUser } | null> {
+  const data = await apiFetch<{ token: string; user: ApiUser }>('/auth/apple', {
+    method: 'POST',
+    body: JSON.stringify({ id_token: idToken, display_name: displayName }),
+  });
+  if (data?.token) setAuthToken(data.token);
+  return data;
+}
+
 export async function apiFetchMe(): Promise<ApiUser | null> {
   if (!getAuthToken()) return null;
   return apiFetch<ApiUser>('/auth/me');

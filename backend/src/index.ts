@@ -5,6 +5,11 @@ import cors from 'cors';
 import { pool } from './db.js';
 import { requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import {
+  verifyAppleIdToken,
+  verifyGoogleIdToken,
+  type VerifiedSocialProfile,
+} from './oauth.js';
+import {
   buildMediaKey,
   createPresignedUploadUrl,
   createSignedPlaybackUrl,
@@ -109,6 +114,70 @@ app.post('/api/auth/login', async (req, res) => {
     res.json({ token, user });
   } catch (err) {
     res.status(500).json({ error: String(err) });
+  }
+});
+
+async function upsertSocialUser(profile: VerifiedSocialProfile) {
+  const existing = await pool.query(
+    `SELECT id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won
+     FROM users
+     WHERE (auth_provider = $1 AND provider_sub = $2) OR email = $3
+     LIMIT 1`,
+    [profile.provider, profile.sub, profile.email]
+  );
+
+  if (existing.rows[0]) {
+    const updated = await pool.query(
+      `UPDATE users
+       SET auth_provider = $1, provider_sub = $2
+       WHERE id = $3
+       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+      [profile.provider, profile.sub, existing.rows[0].id]
+    );
+    return updated.rows[0];
+  }
+
+  const inserted = await pool.query(
+    `INSERT INTO users (email, auth_provider, provider_sub, display_name)
+     VALUES ($1, $2, $3, $4)
+     RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+    [profile.email, profile.provider, profile.sub, profile.displayName]
+  );
+  return inserted.rows[0];
+}
+
+app.post('/api/auth/google', async (req, res) => {
+  const { id_token } = req.body ?? {};
+  if (!id_token) {
+    res.status(400).json({ error: 'id_token is required' });
+    return;
+  }
+  try {
+    const profile = await verifyGoogleIdToken(String(id_token));
+    const user = await upsertSocialUser(profile);
+    const token = signAuthToken({ userId: user.id, email: user.email });
+    res.json({ token, user });
+  } catch (err) {
+    res.status(401).json({ error: String(err) });
+  }
+});
+
+app.post('/api/auth/apple', async (req, res) => {
+  const { id_token, display_name } = req.body ?? {};
+  if (!id_token) {
+    res.status(400).json({ error: 'id_token is required' });
+    return;
+  }
+  try {
+    const profile = await verifyAppleIdToken(
+      String(id_token),
+      display_name ? String(display_name) : undefined
+    );
+    const user = await upsertSocialUser(profile);
+    const token = signAuthToken({ userId: user.id, email: user.email });
+    res.json({ token, user });
+  } catch (err) {
+    res.status(401).json({ error: String(err) });
   }
 });
 

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT,
+  auth_provider TEXT NOT NULL DEFAULT 'email' CHECK (auth_provider IN ('email', 'google', 'apple')),
+  provider_sub TEXT,
   display_name TEXT NOT NULL,
   membership_tier TEXT NOT NULL DEFAULT 'free' CHECK (membership_tier IN ('free', 'premium')),
   fox_points INTEGER NOT NULL DEFAULT 0 CHECK (fox_points >= 0),
@@ -13,6 +15,10 @@ CREATE TABLE IF NOT EXISTS users (
   creator_earnings_won INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
+  ON users (auth_provider, provider_sub)
+  WHERE provider_sub IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS tracks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -38,6 +44,10 @@ CREATE TABLE IF NOT EXISTS tracks (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
+  ON users (auth_provider, provider_sub)
+  WHERE provider_sub IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS ad_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   listener_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
@@ -49,6 +59,10 @@ CREATE TABLE IF NOT EXISTS ad_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
+  ON users (auth_provider, provider_sub)
+  WHERE provider_sub IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS reward_ledger (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -57,6 +71,10 @@ CREATE TABLE IF NOT EXISTS reward_ledger (
   description TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
+  ON users (auth_provider, provider_sub)
+  WHERE provider_sub IS NOT NULL;
 
 -- Seed default creator user and AI tracks
 INSERT INTO users (id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won)
