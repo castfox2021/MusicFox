@@ -1,0 +1,11 @@
+musicfox.live, www.musicfox.live {
+	encode gzip zstd
+	root * /srv/musicfox
+	try_files {path} /index.html
+	file_server
+}
+
+api.musicfox.live {
+	encode gzip zstd
+	reverse_proxy backend:4000
+}

@@ -9,6 +9,12 @@ import {
   verifyGoogleIdToken,
   type VerifiedSocialProfile,
 } from './oauth.js';
+import { checkAdRewardEligibility } from './antiFraud.js';
+import {
+  activatePremiumSubscription,
+  PREMIUM_PRICE_WON,
+  verifyWebhookHmac,
+} from './payments.js';
 import {
   buildMediaKey,
   createPresignedUploadUrl,
@@ -420,8 +426,48 @@ app.post('/api/tracks/:trackId/comments', requireAuth, async (req: AuthedRequest
   }
 });
 
+app.post('/api/tracks/:trackId/play', async (req, res) => {
+  const listenedSec = Number(req.body?.listened_sec ?? 0);
+  const isMuted = Boolean(req.body?.is_muted ?? false);
+  const userId = req.body?.user_id ?? null;
+
+  try {
+    await pool.query(
+      `INSERT INTO play_events (user_id, track_id, listened_sec, is_muted)
+       VALUES ($1, $2, $3, $4)`,
+      [userId, req.params.trackId, listenedSec, isMuted]
+    );
+
+    if (listenedSec >= 30 && !isMuted) {
+      await pool.query(
+        `UPDATE tracks SET plays_count = plays_count + 1 WHERE id::text = $1`,
+        [req.params.trackId]
+      );
+    }
+
+    res.json({ ok: true, counted: listenedSec >= 30 && !isMuted });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
-  const { track_id } = req.body ?? {};
+  const { track_id, is_muted, watched_sec } = req.body ?? {};
+  try {
+    const check = await checkAdRewardEligibility({
+      userId: req.userId!,
+      isMuted: Boolean(is_muted),
+      watchedSec: watched_sec !== undefined ? Number(watched_sec) : undefined,
+    });
+    if (!check.allowed) {
+      res.status(429).json({ error: check.reason, reward_fp: 0 });
+      return;
+    }
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+    return;
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -519,6 +565,68 @@ app.post('/api/studio/redeem', requireAuth, async (req: AuthedRequest, res) => {
     res.status(500).json({ error: String(err) });
   } finally {
     client.release();
+  }
+});
+
+app.post('/api/payments/checkout', requireAuth, async (req: AuthedRequest, res) => {
+  const provider = req.body?.provider === 'toss' ? 'toss' : 'stripe';
+  const orderId = `mf_${provider}_${Date.now()}`;
+  const domain = process.env.APP_DOMAIN ?? 'musicfox.live';
+
+  res.json({
+    orderId,
+    provider,
+    amountWon: PREMIUM_PRICE_WON,
+    currency: 'KRW',
+    checkoutUrl: `https://${domain}/checkout?orderId=${orderId}&provider=${provider}`,
+  });
+});
+
+app.post('/api/payments/webhook', async (req, res) => {
+  const sig = req.headers['x-musicfox-signature'] as string | undefined;
+  const secret = process.env.STRIPE_WEBHOOK_SECRET || process.env.TOSS_SECRET_KEY;
+  const rawBody = JSON.stringify(req.body ?? {});
+
+  if (!verifyWebhookHmac(rawBody, sig, secret)) {
+    res.status(401).json({ error: 'Invalid webhook signature' });
+    return;
+  }
+
+  const { userId, provider, externalSubId, amountWon } = req.body ?? {};
+  if (!userId || !externalSubId) {
+    res.status(400).json({ error: 'userId and externalSubId required' });
+    return;
+  }
+
+  try {
+    const user = await activatePremiumSubscription({
+      userId: String(userId),
+      provider: provider ?? 'stripe',
+      externalSubId: String(externalSubId),
+      amountWon: amountWon ? Number(amountWon) : PREMIUM_PRICE_WON,
+    });
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res) => {
+  const { platform, receiptToken } = req.body ?? {};
+  if ((platform !== 'ios' && platform !== 'android') || !receiptToken) {
+    res.status(400).json({ error: 'platform (ios|android) and receiptToken required' });
+    return;
+  }
+
+  try {
+    const user = await activatePremiumSubscription({
+      userId: req.userId!,
+      provider: platform === 'ios' ? 'apple_iap' : 'google_play',
+      externalSubId: `${platform}_${String(receiptToken).slice(0, 48)}`,
+    });
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
   }
 });
 

@@ -43,3 +43,15 @@ cd flutter_app
 flutter pub get
 flutter run
 ```
+
+---
+
+## 4. 프로덕션 서버 배포 (`MusicFox.live`)
+
+1. DNS에서 `musicfox.live`, `www.musicfox.live`, `api.musicfox.live` A 레코드를 서버 IP로 연결합니다.
+2. Cloudflare R2 버킷(`musicfox-media`)을 생성하고 `deploy/r2-cors.json` CORS 정책을 적용합니다.
+3. 서버에서 환경 변수를 설정한 뒤 한 번에 실행합니다 (자동 HTTPS 포함):
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
