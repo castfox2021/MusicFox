@@ -3,6 +3,7 @@ import { Play, ListPlus, ThumbsUp, Sparkles, Upload, Copy } from 'lucide-react';
 import type { Album, Artist, DetailView, MoodFilter, Playlist, Track } from '../types/music';
 import { MOOD_FILTERS } from '../data/catalog';
 import { Artwork } from './Artwork';
+import { TrackActionMenu } from './TrackActionMenu';
 
 interface HomeViewProps {
   selectedMood: MoodFilter;
@@ -22,6 +23,9 @@ interface HomeViewProps {
   onAddToPlaylist: (track: Track) => void;
   onOpenUpload: () => void;
   onCopyPrompt: (prompt: string) => void;
+  onPlayNextInQueue: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
+  onShareTrack: (track: Track) => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -42,6 +46,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onAddToPlaylist,
   onOpenUpload,
   onCopyPrompt,
+  onPlayNextInQueue,
+  onAddToQueue,
+  onShareTrack,
 }) => {
   const filteredTracks =
     selectedMood === '전체'
@@ -318,6 +325,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     >
                       <ListPlus className="w-4 h-4" />
                     </button>
+                    <TrackActionMenu
+                      track={track}
+                      onPlayNext={onPlayNextInQueue}
+                      onAddToQueue={onAddToQueue}
+                      onAddToPlaylist={onAddToPlaylist}
+                      onShare={onShareTrack}
+                    />
                   </div>
                 </div>
               );

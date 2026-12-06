@@ -1,0 +1,98 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { MoreVertical, ListEnd, ListStart, ListPlus, Share2 } from 'lucide-react';
+import type { Track } from '../types/music';
+
+interface TrackActionMenuProps {
+  track: Track;
+  onPlayNext: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
+  onAddToPlaylist: (track: Track) => void;
+  onShare: (track: Track) => void;
+}
+
+export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
+  track,
+  onPlayNext,
+  onAddToQueue,
+  onAddToPlaylist,
+  onShare,
+}) => {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [open]);
+
+  return (
+    <div ref={menuRef} className="relative">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        className="p-1.5 rounded-full hover:bg-white/15 text-[#aaaaaa] hover:text-white cursor-pointer"
+        title="추가 옵션"
+      >
+        <MoreVertical className="w-4 h-4" />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-8 w-44 bg-[#282828] border border-white/15 rounded-xl shadow-2xl py-1.5 z-50 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              onPlayNext(track);
+              setOpen(false);
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/10 text-white text-left cursor-pointer"
+          >
+            <ListStart className="w-4 h-4 text-[#aaaaaa]" />
+            <span>다음에 재생</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onAddToQueue(track);
+              setOpen(false);
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/10 text-white text-left cursor-pointer"
+          >
+            <ListEnd className="w-4 h-4 text-[#aaaaaa]" />
+            <span>대기열에 추가</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onAddToPlaylist(track);
+              setOpen(false);
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/10 text-white text-left cursor-pointer"
+          >
+            <ListPlus className="w-4 h-4 text-[#aaaaaa]" />
+            <span>재생목록에 저장</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onShare(track);
+              setOpen(false);
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/10 text-white text-left cursor-pointer"
+          >
+            <Share2 className="w-4 h-4 text-[#aaaaaa]" />
+            <span>공유 링크 복사</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -3,6 +3,7 @@ import { ArrowLeft, Play, Shuffle, ThumbsUp, ListPlus, Trash2 } from 'lucide-rea
 import type { Album, Artist, DetailView, Playlist, Track } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
+import { TrackActionMenu } from './TrackActionMenu';
 
 interface DetailViewPageProps {
   detail: DetailView;
@@ -20,6 +21,9 @@ interface DetailViewPageProps {
   onAddToPlaylist: (track: Track) => void;
   onRemoveFromPlaylist: (playlistId: string, trackId: string) => void;
   onOpenDetail: (detail: DetailView) => void;
+  onPlayNextInQueue: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
+  onShareTrack: (track: Track) => void;
 }
 
 export const DetailViewPage: React.FC<DetailViewPageProps> = ({
@@ -38,6 +42,9 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
   onAddToPlaylist,
   onRemoveFromPlaylist,
   onOpenDetail,
+  onPlayNextInQueue,
+  onAddToQueue,
+  onShareTrack,
 }) => {
   let title = '';
   let subtitle = '';
@@ -244,6 +251,13 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
                     >
                       <ListPlus className="w-4 h-4" />
                     </button>
+                    <TrackActionMenu
+                      track={track}
+                      onPlayNext={onPlayNextInQueue}
+                      onAddToQueue={onAddToQueue}
+                      onAddToPlaylist={onAddToPlaylist}
+                      onShare={onShareTrack}
+                    />
                     {editablePlaylistId && (
                       <button
                         type="button"

@@ -65,7 +65,11 @@ export function App() {
   });
 
   const [queue, setQueue] = useState<Track[]>(TRACKS);
-  const [currentTrack, setCurrentTrack] = useState<Track>(TRACKS[0]);
+  const [currentTrack, setCurrentTrack] = useState<Track>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sharedId = params.get('track');
+    return TRACKS.find((t) => t.id === sharedId) ?? TRACKS[0];
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
 
@@ -472,6 +476,47 @@ export function App() {
     showToast(`${redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
   };
 
+  const handlePlayNextInQueue = (track: Track) => {
+    setQueue((prev) => {
+      const filtered = prev.filter((t) => t.id !== track.id);
+      const curIdx = filtered.findIndex((t) => t.id === currentTrack.id);
+      const insertAt = curIdx >= 0 ? curIdx + 1 : 0;
+      return [...filtered.slice(0, insertAt), track, ...filtered.slice(insertAt)];
+    });
+    showToast(`"${track.title}"이(가) 다음에 재생됩니다.`);
+  };
+
+  const handleAddToQueue = (track: Track) => {
+    setQueue((prev) => [...prev.filter((t) => t.id !== track.id), track]);
+    showToast(`"${track.title}"을(를) 대기열에 추가했습니다.`);
+  };
+
+  const handleMoveQueueItem = (index: number, direction: 'up' | 'down') => {
+    setQueue((prev) => {
+      const targetIdx = direction === 'up' ? index - 1 : index + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(targetIdx, 0, moved);
+      return copy;
+    });
+  };
+
+  const handleRemoveFromQueue = (trackId: string) => {
+    setQueue((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((t) => t.id !== trackId);
+    });
+  };
+
+  const handleShareTrack = (track: Track) => {
+    const shareUrl = `https://musicfox.live/?track=${encodeURIComponent(track.id)}`;
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(shareUrl);
+    }
+    showToast(`공유 링크가 복사되었습니다: ${shareUrl}`);
+  };
+
   const likedTracks = useMemo(
     () => tracks.filter((t) => likedIds.has(t.id)),
     [tracks, likedIds]
@@ -557,6 +602,9 @@ export function App() {
               onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
               onRemoveFromPlaylist={handleRemoveFromPlaylist}
               onOpenDetail={handleOpenDetail}
+              onPlayNextInQueue={handlePlayNextInQueue}
+              onAddToQueue={handleAddToQueue}
+              onShareTrack={handleShareTrack}
             />
           ) : activeTab === 'home' ? (
             <HomeView
@@ -577,6 +625,9 @@ export function App() {
               onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
               onOpenUpload={() => setUploadModalOpen(true)}
               onCopyPrompt={handleCopyPrompt}
+              onPlayNextInQueue={handlePlayNextInQueue}
+              onAddToQueue={handleAddToQueue}
+              onShareTrack={handleShareTrack}
             />
           ) : activeTab === 'explore' ? (
             <ExploreView
@@ -631,11 +682,15 @@ export function App() {
         onClose={() => setIsExpanded(false)}
         currentTrack={currentTrack}
         isPlaying={isPlaying}
+        currentTime={currentTime}
         queue={queue}
         allTracks={tracks}
         autoplay={autoplay}
         onToggleAutoplay={() => setAutoplay((a) => !a)}
         onSelectTrack={(track) => playTrack(track)}
+        onSeek={seekTo}
+        onMoveQueueItem={handleMoveQueueItem}
+        onRemoveFromQueue={handleRemoveFromQueue}
         onOpenArtist={(artistId) => handleOpenDetail({ kind: 'artist', id: artistId })}
       />
 

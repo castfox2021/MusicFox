@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Radio, ChevronDown, Send, MessageSquare } from 'lucide-react';
+import {
+  Play,
+  Radio,
+  ChevronDown,
+  Send,
+  MessageSquare,
+  ArrowUp,
+  ArrowDown,
+  X,
+} from 'lucide-react';
 import type { MediaMode, PlayerTab, Track, TrackComment } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
@@ -11,11 +20,15 @@ interface ExpandedPlayerProps {
   onClose: () => void;
   currentTrack: Track;
   isPlaying: boolean;
+  currentTime: number;
   queue: Track[];
   allTracks: Track[];
   autoplay: boolean;
   onToggleAutoplay: () => void;
   onSelectTrack: (track: Track) => void;
+  onSeek: (sec: number) => void;
+  onMoveQueueItem: (index: number, direction: 'up' | 'down') => void;
+  onRemoveFromQueue: (trackId: string) => void;
   onOpenArtist: (artistId: string) => void;
 }
 
@@ -24,11 +37,15 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   onClose,
   currentTrack,
   isPlaying,
+  currentTime,
   queue,
   allTracks,
   autoplay,
   onToggleAutoplay,
   onSelectTrack,
+  onSeek,
+  onMoveQueueItem,
+  onRemoveFromQueue,
   onOpenArtist,
 }) => {
   const [activeTab, setActiveTab] = useState<PlayerTab>('upnext');
@@ -36,6 +53,14 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   const [comments, setComments] = useState<TrackComment[]>([]);
   const [commentInput, setCommentInput] = useState('');
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (mediaMode === 'video' && videoRef.current) {
+      videoRef.current.currentTime = currentTime;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaMode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -239,6 +264,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
           ) : currentTrack.videoUrl ? (
             <div className="w-full max-w-[520px] aspect-video rounded-xl overflow-hidden bg-black ring-1 ring-white/15 shadow-2xl">
               <video
+                ref={videoRef}
                 src={currentTrack.videoUrl}
                 controls
                 autoPlay
@@ -325,40 +351,76 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  {queue.map((track) => {
+                  {queue.map((track, idx) => {
                     const active = track.id === currentTrack.id;
                     return (
-                      <button
+                      <div
                         key={track.id}
-                        type="button"
-                        onClick={() => onSelectTrack(track)}
-                        className={`w-full flex items-center gap-3 p-2 rounded-lg text-left transition-colors cursor-pointer ${
+                        className={`group flex items-center gap-2 p-2 rounded-lg transition-colors ${
                           active ? 'bg-white/[0.14]' : 'hover:bg-white/[0.07]'
                         }`}
                       >
-                        <Artwork
-                          accentColor={track.accentColor}
-                          secondaryColor={track.secondaryColor}
-                          pattern={track.artPattern}
-                          size="xs"
-                          isPlaying={active && isPlaying}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div
-                            className={`text-sm font-medium truncate ${
-                              active ? 'text-white' : 'text-white/90'
-                            }`}
+                        <button
+                          type="button"
+                          onClick={() => onSelectTrack(track)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                        >
+                          <Artwork
+                            accentColor={track.accentColor}
+                            secondaryColor={track.secondaryColor}
+                            pattern={track.artPattern}
+                            size="xs"
+                            isPlaying={active && isPlaying}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className={`text-sm font-medium truncate ${
+                                active ? 'text-white' : 'text-white/90'
+                              }`}
+                            >
+                              {track.title}
+                            </div>
+                            <div className="text-xs text-[#aaaaaa] truncate">
+                              {track.artist}
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => onMoveQueueItem(idx, 'up')}
+                            className="p-1 rounded hover:bg-white/15 text-[#aaaaaa] hover:text-white disabled:opacity-30 cursor-pointer"
+                            title="위로 이동"
                           >
-                            {track.title}
-                          </div>
-                          <div className="text-xs text-[#aaaaaa] truncate">
-                            {track.artist}
-                          </div>
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === queue.length - 1}
+                            onClick={() => onMoveQueueItem(idx, 'down')}
+                            className="p-1 rounded hover:bg-white/15 text-[#aaaaaa] hover:text-white disabled:opacity-30 cursor-pointer"
+                            title="아래로 이동"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          {!active && queue.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveFromQueue(track.id)}
+                              className="p-1 rounded hover:bg-white/15 text-[#aaaaaa] hover:text-[#ff4e45] cursor-pointer"
+                              title="대기열에서 제거"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
-                        <span className="text-xs text-[#aaaaaa] tabular-nums">
+
+                        <span className="text-xs text-[#aaaaaa] tabular-nums ml-1">
                           {formatTime(track.durationSec)}
                         </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -366,22 +428,38 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
             )}
 
             {activeTab === 'lyrics' && (
-              <div className="px-3 py-4 space-y-3">
-                <div className="text-xs text-[#aaaaaa] mb-4">
-                  가사 제공: MusicFox Lyric Sync
+              <div className="px-3 py-4 space-y-2">
+                <div className="flex items-center justify-between text-xs text-[#aaaaaa] mb-4">
+                  <span>가사 제공: MusicFox Lyric Sync (소절 클릭 시 이동)</span>
+                  <span className="tabular-nums">{formatTime(currentTime)}</span>
                 </div>
-                {currentTrack.lyrics.map((line, i) =>
-                  line === '' ? (
-                    <div key={i} className="h-3" />
-                  ) : (
-                    <p
+                {currentTrack.lyrics.map((line, i) => {
+                  if (line === '') return <div key={i} className="h-3" />;
+                  const totalLines = Math.max(1, currentTrack.lyrics.length);
+                  const lineStartSec = Math.floor(
+                    (i / totalLines) * currentTrack.durationSec
+                  );
+                  const nextLineStartSec = Math.floor(
+                    ((i + 1) / totalLines) * currentTrack.durationSec
+                  );
+                  const isCurrentLine =
+                    currentTime >= lineStartSec && currentTime < nextLineStartSec;
+
+                  return (
+                    <button
                       key={i}
-                      className="text-base md:text-lg font-medium text-white/90 leading-relaxed"
+                      type="button"
+                      onClick={() => onSeek(lineStartSec)}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-all cursor-pointer block ${
+                        isCurrentLine
+                          ? 'text-white text-lg md:text-xl font-bold bg-white/10'
+                          : 'text-white/55 hover:text-white/85 text-base md:text-lg font-medium hover:bg-white/5'
+                      }`}
                     >
                       {line}
-                    </p>
-                  )
-                )}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
