@@ -421,7 +421,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      '광고 시청 시 +15 FP 청취 리워드 적립!',
+                      '광고 수익 20% (+15 FP) 로그인 유저에게 공유!',
                       style: TextStyle(fontSize: 12, color: Colors.white),
                       overflow: TextOverflow.ellipsis,
                     ),

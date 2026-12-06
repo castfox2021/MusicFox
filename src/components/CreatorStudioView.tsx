@@ -114,7 +114,7 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
             {user.loggedIn ? `${user.foxPoints.toLocaleString()} FP` : '로그인 필요'}
           </div>
           <div className="text-xs text-[#aaaaaa] mt-1">
-            광고 시청 기여 {user.adViewsCount}회 • 1 FP = ₩1 가치
+            광고 시청 기여 {user.adViewsCount}회 • 1회당 +15 FP (광고 수익 20% 쉐어)
           </div>
           <div className="mt-4 flex items-center gap-2">
             <button

@@ -736,6 +736,7 @@ export function App() {
         loggedIn={user.loggedIn}
         onSkip={handleCompleteOrSkipAd}
         onUpgrade={() => setMembershipModalOpen(true)}
+        onOpenLogin={() => setAuthModalOpen(true)}
       />
 
       <PlayerBar

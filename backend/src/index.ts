@@ -498,21 +498,38 @@ app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
         `UPDATE tracks
          SET ad_impressions = ad_impressions + 1,
              earnings_won = earnings_won + 45
-         WHERE id = $1
-         RETURNING creator_user_id`,
+         WHERE id::text = $1
+         RETURNING creator_user_id, title`,
         [track_id]
       );
       const creatorId = trkRes.rows[0]?.creator_user_id;
+      const trackTitle = trkRes.rows[0]?.title ?? 'AI 트랙';
       if (creatorId) {
         await client.query(
           `UPDATE users SET creator_earnings_won = creator_earnings_won + 45 WHERE id = $1`,
           [creatorId]
         );
+        await client.query(
+          `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+           VALUES ($1, 'creator_ad_share', 45, $2)`,
+          [creatorId, `"${trackTitle}" 광고 수익 배분 (+₩45, 60%)`]
+        );
       }
     }
 
     await client.query('COMMIT');
-    res.json({ user: userRes.rows[0], reward_fp: 15 });
+    res.json({
+      user: userRes.rows[0],
+      reward_fp: 15,
+      split: {
+        totalAdWon: 75,
+        listenerShareFp: 15,
+        listenerPercent: 20,
+        creatorShareWon: 45,
+        creatorPercent: 60,
+        platformPercent: 20,
+      },
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: String(err) });

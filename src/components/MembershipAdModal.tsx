@@ -218,6 +218,7 @@ interface AdBannerBarProps {
   loggedIn: boolean;
   onSkip: () => void;
   onUpgrade: () => void;
+  onOpenLogin: () => void;
 }
 
 export const AdBannerBar: React.FC<AdBannerBarProps> = ({
@@ -226,6 +227,7 @@ export const AdBannerBar: React.FC<AdBannerBarProps> = ({
   loggedIn,
   onSkip,
   onUpgrade,
+  onOpenLogin,
 }) => {
   if (!visible) return null;
 
@@ -243,14 +245,23 @@ export const AdBannerBar: React.FC<AdBannerBarProps> = ({
             <Coins className="w-3 h-3 shrink-0" />
             <span>
               {loggedIn
-                ? '광고 시청 중 • 완료 시 로그인 리워드 +15 FP 적립!'
-                : '로그인하면 광고 수익의 20%를 리워드(FP)로 적립받을 수 있습니다.'}
+                ? '광고 수익 ₩75 중 20%(+15 FP)는 나에게, 60%(₩45)는 AI 크리에이터에게 배분됩니다!'
+                : '비로그인 상태입니다. 지금 로그인하면 광고 수익의 20%(+15 FP)를 바로 나눠받을 수 있어요!'}
             </span>
           </div>
         </div>
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        {!loggedIn && (
+          <button
+            type="button"
+            onClick={onOpenLogin}
+            className="px-3 py-1.5 rounded-full bg-[#fbbf24] text-black text-xs font-bold cursor-pointer"
+          >
+            로그인하고 +15 FP 받기
+          </button>
+        )}
         <button
           type="button"
           onClick={onUpgrade}
