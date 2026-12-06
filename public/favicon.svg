@@ -1,15 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="mGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#ff2a2a" />
-      <stop offset="100%" stop-color="#c80036" />
+      <stop offset="100%" stop-color="#ff5e3a" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="16" fill="#08080a" />
-  <circle cx="32" cy="32" r="24" fill="url(#bg)" />
-  <circle cx="32" cy="32" r="19" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5" />
-  <!-- Minimalist Fox Ears + Play Triangle -->
-  <polygon points="20,20 27,27 19,31" fill="#ffffff" />
-  <polygon points="44,20 37,27 45,31" fill="#ffffff" />
-  <polygon points="26,25 41,34 26,43" fill="#ffffff" />
+  <rect width="64" height="64" rx="14" fill="#08080c" />
+  <!-- Bold Geometric M with Fox Ears & Face -->
+  <path
+    d="M12 50 V14 L32 34 L52 14 V50 H42 V31 L32 41 L22 31 V50 Z"
+    fill="url(#mGrad)"
+  />
+  <!-- Fox Eyes & Nose Accent -->
+  <polygon points="22,27 27,31 21,32" fill="#ffffff" />
+  <polygon points="42,27 37,31 43,32" fill="#ffffff" />
+  <polygon points="29,39 35,39 32,44" fill="#ffffff" />
 </svg>
