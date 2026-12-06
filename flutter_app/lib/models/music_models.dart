@@ -12,6 +12,9 @@ class Track {
   final bool isAiGenerated;
   final String? aiTool;
   final String? aiPrompt;
+  final String? audioUrl;
+  final int rootMidi;
+  final List<String> lyrics;
   final Color accentColor;
   final Color secondaryColor;
   final int earningsWon;
@@ -27,6 +30,9 @@ class Track {
     this.isAiGenerated = true,
     this.aiTool,
     this.aiPrompt,
+    this.audioUrl,
+    this.rootMidi = 57,
+    this.lyrics = const [],
     required this.accentColor,
     required this.secondaryColor,
     this.earningsWon = 0,
@@ -44,6 +50,7 @@ class Track {
       isAiGenerated: json['is_ai_generated'] ?? true,
       aiTool: json['ai_tool'],
       aiPrompt: json['ai_prompt'],
+      audioUrl: json['audio_url'],
       accentColor: _parseColor(json['accent_color'], const Color(0xFFFF4E45)),
       secondaryColor: _parseColor(json['secondary_color'], const Color(0xFF2B1055)),
       earningsWon: (json['earnings_won'] as num?)?.toInt() ?? 0,
@@ -58,6 +65,20 @@ class Track {
     }
     return fallback;
   }
+}
+
+class TrackComment {
+  final String id;
+  final String authorName;
+  final String body;
+  final String createdAt;
+
+  const TrackComment({
+    required this.id,
+    required this.authorName,
+    required this.body,
+    required this.createdAt,
+  });
 }
 
 class UserAccount {

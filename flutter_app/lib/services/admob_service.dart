@@ -62,4 +62,32 @@ class AdMobService {
       ),
     )..load();
   }
+
+  static void showRewardedAd({
+    required VoidCallback onRewardEarned,
+    required VoidCallback onFallbackComplete,
+  }) {
+    final unitId = rewardedAdUnitId;
+    if (unitId.isEmpty) {
+      onFallbackComplete();
+      return;
+    }
+    RewardedAd.load(
+      adUnitId: unitId,
+      request: const AdRequest(),
+      rewardedAdLoadCallback: RewardedAdLoadCallback(
+        onAdLoaded: (ad) {
+          ad.fullScreenContentCallback = FullScreenContentCallback(
+            onAdDismissedFullScreenContent: (a) => a.dispose(),
+            onAdFailedToShowFullScreenContent: (a, _) {
+              a.dispose();
+              onFallbackComplete();
+            },
+          );
+          ad.show(onUserEarnedReward: (_, __) => onRewardEarned());
+        },
+        onAdFailedToLoad: (_) => onFallbackComplete(),
+      ),
+    );
+  }
 }

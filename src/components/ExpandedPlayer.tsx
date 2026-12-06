@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Radio, ChevronDown } from 'lucide-react';
-import type { MediaMode, PlayerTab, Track } from '../types/music';
+import { Play, Radio, ChevronDown, Send, MessageSquare } from 'lucide-react';
+import type { MediaMode, PlayerTab, Track, TrackComment } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
 import { audioEngine } from '../audio/audioEngine';
+import { apiGetComments, apiPostComment } from '../services/api';
 
 interface ExpandedPlayerProps {
   isOpen: boolean;
@@ -32,7 +33,73 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<PlayerTab>('upnext');
   const [mediaMode, setMediaMode] = useState<MediaMode>('song');
+  const [comments, setComments] = useState<TrackComment[]>([]);
+  const [commentInput, setCommentInput] = useState('');
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void apiGetComments(currentTrack.id).then((rows) => {
+      if (cancelled) return;
+      if (rows && rows.length > 0) {
+        setComments(
+          rows.map((r) => ({
+            id: r.id,
+            trackId: r.track_id,
+            authorName: r.author_name,
+            body: r.body,
+            createdAt: r.created_at,
+          }))
+        );
+      } else {
+        setComments([
+          {
+            id: 'seed-c1',
+            trackId: currentTrack.id,
+            authorName: 'AI비트장인',
+            body: '이 곡 분위기 진짜 미쳤네요! 프롬프트 참고해서 저도 만들어보고 싶어요 🔥',
+            createdAt: '방금 전',
+          },
+          {
+            id: 'seed-c2',
+            trackId: currentTrack.id,
+            authorName: 'NeonListener',
+            body: '새벽 작업할 때 계속 틀어놓고 있습니다. 크리에이터님 응원합니다!',
+            createdAt: '1시간 전',
+          },
+        ]);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, currentTrack.id]);
+
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = commentInput.trim();
+    if (!text) return;
+    setCommentInput('');
+
+    const created = await apiPostComment(currentTrack.id, text);
+    const nextComment: TrackComment = created
+      ? {
+          id: created.id,
+          trackId: created.track_id,
+          authorName: created.author_name,
+          body: created.body,
+          createdAt: '방금 전',
+        }
+      : {
+          id: `local-${Date.now()}`,
+          trackId: currentTrack.id,
+          authorName: '나 (FoxCreator)',
+          body: text,
+          createdAt: '방금 전',
+        };
+    setComments((prev) => [nextComment, ...prev]);
+  };
 
   useEffect(() => {
     if (!isOpen || mediaMode !== 'video') return;
@@ -200,14 +267,15 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
           </div>
         </div>
 
-        {/* Right Pane: Tabs (Up Next / Lyrics / Related) */}
+        {/* Right Pane: Tabs (Up Next / Lyrics / Related / Comments) */}
         <div className="lg:col-span-6 flex flex-col min-h-0 bg-black/30 rounded-xl border border-white/[0.08] overflow-hidden">
-          <div className="grid grid-cols-3 border-b border-white/10 shrink-0">
+          <div className="grid grid-cols-4 border-b border-white/10 shrink-0">
             {(
               [
                 { id: 'upnext', label: '다음 트랙' },
                 { id: 'lyrics', label: '가사' },
                 { id: 'related', label: '관련 항목' },
+                { id: 'comments', label: `댓글 (${comments.length})` },
               ] as const
             ).map((tab) => (
               <button
@@ -354,6 +422,47 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'comments' && (
+              <div className="flex flex-col h-full">
+                <form onSubmit={handleAddComment} className="flex items-center gap-2 mb-4">
+                  <input
+                    type="text"
+                    value={commentInput}
+                    onChange={(e) => setCommentInput(e.target.value)}
+                    placeholder="크리에이터에게 응원이나 프롬프트 질문을 남겨보세요..."
+                    className="flex-1 bg-white/[0.08] border border-white/15 rounded-full px-4 py-2 text-xs text-white placeholder-[#aaaaaa] focus:outline-none focus:border-white/40"
+                  />
+                  <button
+                    type="submit"
+                    className="p-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-white cursor-pointer shrink-0"
+                    title="댓글 등록"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+
+                <div className="space-y-3">
+                  {comments.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-3 rounded-xl bg-white/[0.05] border border-white/[0.06]"
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="font-semibold text-white flex items-center gap-1.5">
+                          <MessageSquare className="w-3 h-3 text-[#ff4e45]" />
+                          {c.authorName}
+                        </span>
+                        <span className="text-[11px] text-[#aaaaaa]">{c.createdAt}</span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[#e5e5e5] leading-relaxed">
+                        {c.body}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

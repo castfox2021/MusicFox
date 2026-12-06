@@ -14,7 +14,15 @@ export type MoodFilter =
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
-export type PlayerTab = 'upnext' | 'lyrics' | 'related';
+export type PlayerTab = 'upnext' | 'lyrics' | 'related' | 'comments';
+
+export interface TrackComment {
+  id: string;
+  trackId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
 
 export type MediaMode = 'song' | 'video';
 

@@ -21,6 +21,15 @@ class MusicFoxApiService {
       durationSec: 214,
       aiTool: 'Suno v4',
       aiPrompt: 'Dreamy Korean synthpop, 96 BPM, analog warm pad, late night Seoul street',
+      rootMidi: 57,
+      lyrics: [
+        '불 꺼진 창문 너머로 흐르는',
+        '작은 불빛 하나가 날 부르네',
+        '아무도 걷지 않는 이 골목 끝',
+        '조용히 발걸음을 맞춰보는 밤',
+        '시간이 멈춘 듯한 새벽 두 시',
+        '지금 이 리듬에 몸을 맡겨봐',
+      ],
       accentColor: Color(0xFFFF4E45),
       secondaryColor: Color(0xFF2B1055),
       earningsWon: 184200,
@@ -35,6 +44,13 @@ class MusicFoxApiService {
       durationSec: 198,
       aiTool: 'Udio 1.5',
       aiPrompt: '80s Tokyo & Seoul city pop drive, 112 BPM, slap bass, retro brass synth',
+      rootMidi: 60,
+      lyrics: [
+        '라디오 주파수를 맞추면',
+        '강변북로 위로 쏟아지는 네온사인',
+        '창문을 열면 스치는 강바람',
+        '오늘 밤은 어디로든 갈 수 있어',
+      ],
       accentColor: Color(0xFF00D2FF),
       secondaryColor: Color(0xFF1E3C72),
       earningsWon: 129500,
@@ -49,6 +65,13 @@ class MusicFoxApiService {
       durationSec: 189,
       aiTool: 'Suno v4',
       aiPrompt: 'High energy futuristic K-POP dance anthem, 128 BPM, explosive chorus',
+      rootMidi: 62,
+      lyrics: [
+        '심장이 뛰는 소리가 들려와',
+        '어둠을 가르는 빛처럼 번져가',
+        'Turn it up, feel the supernova rush!',
+        'We are shining brighter than the stars!',
+      ],
       accentColor: Color(0xFFF953C6),
       secondaryColor: Color(0xFF5B0E42),
       earningsWon: 412800,
@@ -67,9 +90,7 @@ class MusicFoxApiService {
           return data.map((e) => Track.fromJson(e as Map<String, dynamic>)).toList();
         }
       }
-    } catch (_) {
-      // Fallback to local seed when offline
-    }
+    } catch (_) {}
     return fallbackTracks;
   }
 
@@ -125,5 +146,42 @@ class MusicFoxApiService {
       }
     } catch (_) {}
     return null;
+  }
+
+  Future<List<TrackComment>> fetchComments(String trackId) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/tracks/$trackId/comments'))
+          .timeout(const Duration(seconds: 3));
+      if (res.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(res.body);
+        if (data.isNotEmpty) {
+          return data
+              .map(
+                (e) => TrackComment(
+                  id: e['id'].toString(),
+                  authorName: e['author_name'] ?? 'MusicFox User',
+                  body: e['body'] ?? '',
+                  createdAt: '방금 전',
+                ),
+              )
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return const [
+      TrackComment(
+        id: 'seed-1',
+        authorName: 'AI비트장인',
+        body: '이 곡 분위기 진짜 좋네요! 프롬프트 공유 감사합니다 🔥',
+        createdAt: '방금 전',
+      ),
+      TrackComment(
+        id: 'seed-2',
+        authorName: 'NeonListener',
+        body: '출퇴근길에 계속 듣고 있어요. 크리에이터님 화이팅!',
+        createdAt: '1시간 전',
+      ),
+    ];
   }
 }

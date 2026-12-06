@@ -5,6 +5,8 @@ import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'models/music_models.dart';
 import 'services/admob_service.dart';
 import 'services/api_service.dart';
+import 'services/audio_player_service.dart';
+import 'widgets/expanded_player_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +44,7 @@ class MusicFoxHomePage extends StatefulWidget {
 
 class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   final MusicFoxApiService _api = MusicFoxApiService();
+  final MusicFoxAudioService _audioService = MusicFoxAudioService();
   int _tabIndex = 0;
   List<Track> _tracks = MusicFoxApiService.fallbackTracks;
   Track _currentTrack = MusicFoxApiService.fallbackTracks.first;
@@ -86,6 +89,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   @override
   void dispose() {
     _bannerAd?.dispose();
+    _audioService.dispose();
     super.dispose();
   }
 
@@ -98,7 +102,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     });
   }
 
-  void _playTrack(Track track) {
+  Future<void> _playTrack(Track track) async {
     setState(() {
       _currentTrack = track;
       _isPlaying = true;
@@ -106,9 +110,45 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         _showAdBanner = true;
       }
     });
+    await _audioService.playTrack(track);
+  }
+
+  void _playNext() {
+    final idx = _tracks.indexWhere((t) => t.id == _currentTrack.id);
+    final next = _tracks[(idx + 1) % _tracks.length];
+    _playTrack(next);
+  }
+
+  void _playPrev() {
+    final idx = _tracks.indexWhere((t) => t.id == _currentTrack.id);
+    final prev = _tracks[(idx - 1 + _tracks.length) % _tracks.length];
+    _playTrack(prev);
+  }
+
+  void _openExpandedPlayer() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ExpandedPlayerSheet(
+        track: _currentTrack,
+        queue: _tracks,
+        audioService: _audioService,
+        onSelectTrack: (t) => _playTrack(t),
+        onNext: _playNext,
+        onPrev: _playPrev,
+      ),
+    );
   }
 
   Future<void> _skipAdAndReward() async {
+    AdMobService.showRewardedAd(
+      onRewardEarned: _grantAdReward,
+      onFallbackComplete: _grantAdReward,
+    );
+  }
+
+  Future<void> _grantAdReward() async {
     await _api.completeAd(_currentTrack.id);
     if (!mounted) return;
     setState(() {
@@ -501,47 +541,65 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   Widget _buildMiniPlayer() {
-    return Container(
-      height: 64,
-      color: const Color(0xFF212121),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              gradient: LinearGradient(
-                colors: [_currentTrack.accentColor, _currentTrack.secondaryColor],
+    return InkWell(
+      onTap: _openExpandedPlayer,
+      child: Container(
+        height: 64,
+        color: const Color(0xFF212121),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                gradient: LinearGradient(
+                  colors: [_currentTrack.accentColor, _currentTrack.secondaryColor],
+                ),
+              ),
+              child: const Icon(Icons.graphic_eq, color: Colors.white, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _currentTrack.title,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '${_currentTrack.artist} • 탭하여 가사/댓글 보기',
+                    style: const TextStyle(color: Colors.white60, fontSize: 11),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
             ),
-            child: const Icon(Icons.graphic_eq, color: Colors.white, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _currentTrack.title,
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  _currentTrack.artist,
-                  style: const TextStyle(color: Colors.white60, fontSize: 11),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+            StreamBuilder<bool>(
+              stream: _audioService.player.playingStream,
+              builder: (context, snap) {
+                final playing = snap.data ?? _isPlaying;
+                return IconButton(
+                  onPressed: () async {
+                    await _audioService.togglePlayPause();
+                    if (mounted) {
+                      setState(() => _isPlaying = _audioService.player.playing);
+                    }
+                  },
+                  icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                );
+              },
             ),
-          ),
-          IconButton(
-            onPressed: () => setState(() => _isPlaying = !_isPlaying),
-            icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow),
-          ),
-        ],
+            IconButton(
+              onPressed: _playNext,
+              icon: const Icon(Icons.skip_next),
+            ),
+          ],
+        ),
       ),
     );
   }

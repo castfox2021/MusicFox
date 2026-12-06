@@ -385,6 +385,41 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+app.get('/api/tracks/:trackId/comments', async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, track_id, author_name, body, likes_count, created_at FROM comments WHERE track_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [req.params.trackId]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/tracks/:trackId/comments', requireAuth, async (req: AuthedRequest, res) => {
+  const body = String(req.body?.body ?? '').trim();
+  if (!body) {
+    res.status(400).json({ error: 'Comment body is required' });
+    return;
+  }
+  try {
+    const userRes = await pool.query('SELECT display_name FROM users WHERE id = $1', [
+      req.userId,
+    ]);
+    const authorName = userRes.rows[0]?.display_name ?? 'MusicFox User';
+    const result = await pool.query(
+      `INSERT INTO comments (track_id, user_id, author_name, body)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, track_id, author_name, body, likes_count, created_at`,
+      [req.params.trackId, req.userId, authorName, body]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
   const { track_id } = req.body ?? {};
   const client = await pool.connect();

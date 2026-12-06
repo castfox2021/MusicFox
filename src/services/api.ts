@@ -154,3 +154,26 @@ export async function apiGetPlaybackUrls(trackId: string): Promise<{
 } | null> {
   return apiFetch(`/media/play-url/${encodeURIComponent(trackId)}`);
 }
+
+export interface ApiComment {
+  id: string;
+  track_id: string;
+  author_name: string;
+  body: string;
+  likes_count: number;
+  created_at: string;
+}
+
+export async function apiGetComments(trackId: string): Promise<ApiComment[] | null> {
+  return apiFetch<ApiComment[]>(`/tracks/${encodeURIComponent(trackId)}/comments`);
+}
+
+export async function apiPostComment(
+  trackId: string,
+  body: string
+): Promise<ApiComment | null> {
+  return apiFetch<ApiComment>(`/tracks/${encodeURIComponent(trackId)}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  });
+}
