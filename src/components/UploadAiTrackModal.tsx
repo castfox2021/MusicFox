@@ -1,0 +1,265 @@
+import React, { useState } from 'react';
+import { X, Upload, Sparkles, Music } from 'lucide-react';
+import type { MoodFilter, Track } from '../types/music';
+import { MOOD_FILTERS } from '../data/catalog';
+
+interface UploadAiTrackModalProps {
+  isOpen: boolean;
+  defaultArtist: string;
+  onClose: () => void;
+  onUploadTrack: (track: Track) => void;
+}
+
+const AI_TOOLS = ['Suno v4', 'Udio 1.5', 'MusicGen', 'Stable Audio', '직접 작곡 + AI'];
+
+const GENRE_SYNTH_MAP: Record<string, Track['audio']['synthType']> = {
+  신스팝: 'chill',
+  시티팝: 'synthwave',
+  로파이: 'lofi',
+  'K-POP': 'pop',
+  힙합: 'hiphop',
+  어쿠스틱: 'acoustic',
+};
+
+export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
+  isOpen,
+  defaultArtist,
+  onClose,
+  onUploadTrack,
+}) => {
+  const [title, setTitle] = useState('');
+  const [artist, setArtist] = useState(defaultArtist || 'FoxCreator');
+  const [aiTool, setAiTool] = useState('Suno v4');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [genre, setGenre] = useState('신스팝');
+  const [mood, setMood] = useState<MoodFilter>('휴식');
+  const [lyricsText, setLyricsText] = useState('');
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | undefined>(undefined);
+
+  if (!isOpen) return null;
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    setAudioUrl(URL.createObjectURL(file));
+    if (!title) {
+      setTitle(file.name.replace(/\.[^/.]+$/, ''));
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+
+    const palette = [
+      ['#ff4e45', '#2b1055'],
+      ['#00d2ff', '#1e3c72'],
+      ['#f953c6', '#5b0e42'],
+      ['#11998e', '#091e1c'],
+    ];
+    const pick = palette[Math.floor(Math.random() * palette.length)];
+
+    const newTrack: Track = {
+      id: `trk-ai-${Date.now()}`,
+      title: title.trim(),
+      artist: artist.trim() || 'FoxCreator',
+      artistId: 'art-fox-noir',
+      album: 'AI Creator Single',
+      albumId: 'alb-1',
+      year: 2026,
+      durationSec: 185,
+      plays: '재생 1회 (방금 업로드됨)',
+      genre,
+      moods: [mood],
+      accentColor: pick[0],
+      secondaryColor: pick[1],
+      artPattern: 'fox',
+      audio: {
+        bpm: genre === 'K-POP' ? 126 : genre === '로파이' ? 78 : 104,
+        rootMidi: 57,
+        scale: 'minor',
+        chords: [
+          [57, 60, 64, 67],
+          [53, 57, 60, 64],
+          [55, 59, 62, 67],
+          [52, 55, 59, 64],
+        ],
+        synthType: GENRE_SYNTH_MAP[genre] ?? 'chill',
+      },
+      lyrics: lyricsText.trim()
+        ? lyricsText.trim().split('\n')
+        : ['[AI Generated Track]', aiPrompt || 'AI 크리에이터가 업로드한 오리지널 트랙입니다.'],
+      isAiGenerated: true,
+      aiTool,
+      aiPrompt: aiPrompt.trim() || `${genre}, ${mood} mood, created with ${aiTool}`,
+      audioUrl,
+      uploadedByUser: true,
+      earningsWon: 0,
+      adImpressions: 0,
+    };
+
+    onUploadTrack(newTrack);
+    setTitle('');
+    setAiPrompt('');
+    setLyricsText('');
+    setFileName(null);
+    setAudioUrl(undefined);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-lg bg-[#181818] rounded-2xl border border-white/15 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-[#ff4e45]" />
+            <h3 className="text-lg font-bold text-white">AI 음악 올리기 & 수익 창출</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-white/10 text-[#aaaaaa] hover:text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+          {/* Audio File Upload */}
+          <div>
+            <label className="block text-xs text-[#aaaaaa] mb-1.5">
+              오디오 파일 (MP3/WAV, 선택 — 미첨부 시 내장 신스 트랙으로 미리듣기)
+            </label>
+            <label className="flex items-center justify-center gap-2 p-4 rounded-xl border border-dashed border-white/20 hover:border-white/40 bg-white/[0.04] cursor-pointer transition-colors">
+              <Upload className="w-4 h-4 text-[#ff4e45]" />
+              <span className="text-xs text-white/90">
+                {fileName ? `선택됨: ${fileName}` : '내 컴퓨터에서 AI 음악 파일 선택하기'}
+              </span>
+              <input
+                type="file"
+                accept="audio/*"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">곡 제목 *</label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="예: 사이버펑크 서울의 밤"
+                className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/40"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">크리에이터 이름</label>
+              <input
+                type="text"
+                value={artist}
+                onChange={(e) => setArtist(e.target.value)}
+                className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/40"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">사용 AI 툴</label>
+              <select
+                value={aiTool}
+                onChange={(e) => setAiTool(e.target.value)}
+                className="w-full bg-[#242424] border border-white/15 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none"
+              >
+                {AI_TOOLS.map((tool) => (
+                  <option key={tool} value={tool}>
+                    {tool}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">장르</label>
+              <select
+                value={genre}
+                onChange={(e) => setGenre(e.target.value)}
+                className="w-full bg-[#242424] border border-white/15 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none"
+              >
+                {Object.keys(GENRE_SYNTH_MAP).map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">분위기</label>
+              <select
+                value={mood}
+                onChange={(e) => setMood(e.target.value as MoodFilter)}
+                className="w-full bg-[#242424] border border-white/15 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none"
+              >
+                {MOOD_FILTERS.filter((m) => m !== '전체').map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-[#aaaaaa] mb-1">
+              AI 프롬프트 / 제작 노트 (자랑하기)
+            </label>
+            <textarea
+              rows={2}
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder="예: Dreamy K-Pop synthwave, 118 BPM, warm analog bass, neon night"
+              className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/40 resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-[#aaaaaa] mb-1">가사 (선택)</label>
+            <textarea
+              rows={2}
+              value={lyricsText}
+              onChange={(e) => setLyricsText(e.target.value)}
+              placeholder="가사를 입력하면 플레이어 가사 탭에 표시됩니다"
+              className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/40 resize-none"
+            />
+          </div>
+
+          <div className="p-3 rounded-lg bg-[#f7971e]/10 border border-[#f7971e]/25 text-xs text-[#fbbf24] flex items-center gap-2">
+            <Music className="w-4 h-4 shrink-0" />
+            <span>업로드 시 광고 수익 60% + Premium 풀 70%가 크리에이터에게 배분됩니다.</span>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-full text-sm font-medium text-[#aaaaaa] hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-white text-sm font-bold cursor-pointer"
+            >
+              업로드 & 바로 재생
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

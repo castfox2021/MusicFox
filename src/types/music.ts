@@ -1,0 +1,104 @@
+export type NavTab = 'home' | 'samples' | 'explore' | 'library' | 'studio';
+
+export type MembershipTier = 'guest' | 'free' | 'premium';
+
+export type MoodFilter =
+  | '전체'
+  | '휴식'
+  | '운동'
+  | '집중'
+  | '출퇴근/등하교'
+  | '파티'
+  | '행복'
+  | '슬픔';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export type PlayerTab = 'upnext' | 'lyrics' | 'related';
+
+export type MediaMode = 'song' | 'video';
+
+export interface AudioProfile {
+  bpm: number;
+  rootMidi: number;
+  scale: 'major' | 'minor' | 'pentatonic' | 'dorian';
+  chords: number[][];
+  synthType: 'lofi' | 'synthwave' | 'pop' | 'acoustic' | 'chill' | 'hiphop';
+}
+
+export interface Track {
+  id: string;
+  title: string;
+  artist: string;
+  artistId: string;
+  album: string;
+  albumId: string;
+  year: number;
+  durationSec: number;
+  plays: string;
+  genre: string;
+  moods: MoodFilter[];
+  accentColor: string;
+  secondaryColor: string;
+  artPattern: 'vinyl' | 'waves' | 'prism' | 'fox' | 'grid' | 'sunset' | 'neon' | 'minimal';
+  audio: AudioProfile;
+  lyrics: string[];
+  isExplicit?: boolean;
+  isAiGenerated?: boolean;
+  aiTool?: string;
+  aiPrompt?: string;
+  audioUrl?: string;
+  uploadedByUser?: boolean;
+  earningsWon?: number;
+  adImpressions?: number;
+}
+
+export interface Album {
+  id: string;
+  title: string;
+  artist: string;
+  artistId: string;
+  year: number;
+  type: '앨범' | '싱글' | 'EP';
+  accentColor: string;
+  secondaryColor: string;
+  artPattern: Track['artPattern'];
+  trackIds: string[];
+}
+
+export interface Artist {
+  id: string;
+  name: string;
+  subscribers: string;
+  genre: string;
+  bio: string;
+  accentColor: string;
+  secondaryColor: string;
+}
+
+export interface Playlist {
+  id: string;
+  title: string;
+  description: string;
+  creator: string;
+  trackIds: string[];
+  accentColor: string;
+  secondaryColor: string;
+  isUserCreated?: boolean;
+  isPinned?: boolean;
+}
+
+export type DetailView =
+  | { kind: 'album'; id: string }
+  | { kind: 'playlist'; id: string }
+  | { kind: 'artist'; id: string }
+  | { kind: 'liked' };
+
+export interface UserAccount {
+  loggedIn: boolean;
+  name: string;
+  tier: MembershipTier;
+  foxPoints: number;
+  adViewsCount: number;
+  creatorEarningsWon: number;
+}

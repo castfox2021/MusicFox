@@ -1,0 +1,411 @@
+import 'package:flutter/material.dart';
+import 'models/music_models.dart';
+import 'services/api_service.dart';
+
+void main() {
+  runApp(const MusicFoxApp());
+}
+
+class MusicFoxApp extends StatelessWidget {
+  const MusicFoxApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MusicFox',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: const Color(0xFF030303),
+        colorScheme: const ColorScheme.dark(
+          primary: Color(0xFFFF4E45),
+          secondary: Color(0xFFFBBE24),
+          surface: Color(0xFF212121),
+        ),
+      ),
+      home: const MusicFoxHomePage(),
+    );
+  }
+}
+
+class MusicFoxHomePage extends StatefulWidget {
+  const MusicFoxHomePage({super.key});
+
+  @override
+  State<MusicFoxHomePage> createState() => _MusicFoxHomePageState();
+}
+
+class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
+  final MusicFoxApiService _api = MusicFoxApiService();
+  int _tabIndex = 0;
+  List<Track> _tracks = MusicFoxApiService.fallbackTracks;
+  Track _currentTrack = MusicFoxApiService.fallbackTracks.first;
+  bool _isPlaying = false;
+  bool _showAdBanner = false;
+
+  UserAccount _user = const UserAccount(
+    displayName: 'FoxCreator',
+    tier: MembershipTier.free,
+    foxPoints: 320,
+    adViewsCount: 14,
+    creatorEarningsWon: 12400,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTracks();
+  }
+
+  Future<void> _loadTracks() async {
+    final loaded = await _api.fetchTracks();
+    if (!mounted) return;
+    setState(() {
+      _tracks = loaded;
+      _currentTrack = loaded.first;
+    });
+  }
+
+  void _playTrack(Track track) {
+    setState(() {
+      _currentTrack = track;
+      _isPlaying = true;
+      if (_user.tier == MembershipTier.free) {
+        _showAdBanner = true;
+      }
+    });
+  }
+
+  Future<void> _skipAdAndReward() async {
+    await _api.completeAd(_currentTrack.id);
+    if (!mounted) return;
+    setState(() {
+      _showAdBanner = false;
+      _user = _user.copyWith(
+        foxPoints: _user.foxPoints + 15,
+        adViewsCount: _user.adViewsCount + 1,
+      );
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('광고 시청 완료! +15 FP 청취 리워드 적립')),
+    );
+  }
+
+  Future<void> _toggleMembership() async {
+    final nextTier =
+        _user.tier == MembershipTier.free ? MembershipTier.premium : MembershipTier.free;
+    await _api.updateMembership(nextTier);
+    if (!mounted) return;
+    setState(() {
+      _user = _user.copyWith(tier: nextTier);
+      if (nextTier == MembershipTier.premium) {
+        _showAdBanner = false;
+      }
+    });
+  }
+
+  void _openUploadSheet() {
+    final titleCtrl = TextEditingController();
+    final promptCtrl = TextEditingController();
+    String selectedTool = 'Suno v4';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF181818),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'AI 음악 올리기 & 수익 창출',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: titleCtrl,
+              decoration: const InputDecoration(
+                labelText: '곡 제목',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: promptCtrl,
+              decoration: const InputDecoration(
+                labelText: 'AI 프롬프트 (자랑하기)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFFF4E45),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  if (titleCtrl.text.trim().isEmpty) return;
+                  final created = Track(
+                    id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
+                    title: titleCtrl.text.trim(),
+                    artist: _user.displayName,
+                    album: 'AI Creator Single',
+                    genre: '신스팝',
+                    durationSec: 185,
+                    aiTool: selectedTool,
+                    aiPrompt: promptCtrl.text.trim(),
+                    accentColor: const Color(0xFFFF4E45),
+                    secondaryColor: const Color(0xFF2B1055),
+                  );
+                  setState(() {
+                    _tracks = [created, ..._tracks];
+                    _currentTrack = created;
+                    _isPlaying = true;
+                  });
+                  Navigator.pop(ctx);
+                },
+                child: const Text('업로드 & 바로 재생'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF030303),
+        title: const Row(
+          children: [
+            CircleAvatar(
+              radius: 13,
+              backgroundColor: Color(0xFFFF0000),
+              child: Icon(Icons.play_arrow, color: Colors.white, size: 17),
+            ),
+            SizedBox(width: 8),
+            Text('MusicFox', style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            onPressed: _openUploadSheet,
+            icon: const Icon(Icons.upload_rounded, color: Color(0xFFFF4E45)),
+            tooltip: 'AI 음악 올리기',
+          ),
+          TextButton.icon(
+            onPressed: _toggleMembership,
+            icon: Icon(
+              Icons.workspace_premium,
+              size: 16,
+              color: _user.tier == MembershipTier.premium
+                  ? const Color(0xFFFF4E45)
+                  : Colors.white70,
+            ),
+            label: Text(
+              _user.tier == MembershipTier.premium ? 'Premium' : '무료',
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _tabIndex == 2 ? _buildStudioView() : _buildHomeView(),
+          ),
+          if (_showAdBanner && _user.tier == MembershipTier.free)
+            Container(
+              color: const Color(0xFF2C1B0E),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFBBF24),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      'AD',
+                      style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 11),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      '광고 시청 시 +15 FP 청취 리워드 적립!',
+                      style: TextStyle(fontSize: 12, color: Colors.white),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _skipAdAndReward,
+                    child: const Text('건너뛰기 (+15 FP)'),
+                  ),
+                ],
+              ),
+            ),
+          _buildMiniPlayer(),
+        ],
+      ),
+      bottomNavigationBar: BottomNavigationBar(
+        backgroundColor: const Color(0xFF141414),
+        selectedItemColor: Colors.white,
+        unselectedItemColor: Colors.white54,
+        currentIndex: _tabIndex,
+        onTap: (i) => setState(() => _tabIndex = i),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: '홈'),
+          BottomNavigationBarItem(icon: Icon(Icons.explore), label: '둘러보기'),
+          BottomNavigationBarItem(icon: Icon(Icons.monetization_on), label: '내 수익'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHomeView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'AI 크리에이터 인기 트랙 & 프롬프트',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        ..._tracks.map(
+          (track) => Card(
+            color: const Color(0xFF181818),
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              onTap: () => _playTrack(track),
+              leading: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  gradient: LinearGradient(
+                    colors: [track.accentColor, track.secondaryColor],
+                  ),
+                ),
+                child: const Icon(Icons.music_note, color: Colors.white),
+              ),
+              title: Text(track.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                '${track.artist} • ${track.aiTool ?? track.genre}',
+                style: const TextStyle(color: Colors.white60, fontSize: 12),
+              ),
+              trailing: IconButton(
+                icon: Icon(
+                  _currentTrack.id == track.id && _isPlaying ? Icons.pause : Icons.play_arrow,
+                ),
+                onPressed: () => _playTrack(track),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStudioView() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: const Color(0xFF241B0D),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('청취 리워드 지갑 (광고 20% 공유)', style: TextStyle(color: Color(0xFFFBBF24))),
+                const SizedBox(height: 6),
+                Text(
+                  '${_user.foxPoints} FP',
+                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+                ),
+                Text('광고 기여 ${_user.adViewsCount}회', style: const TextStyle(color: Colors.white60)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          color: const Color(0xFF261219),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('AI 크리에이터 예상 수익 (광고 60% + Premium 70%)',
+                    style: TextStyle(color: Color(0xFFFF6B63))),
+                const SizedBox(height: 6),
+                Text(
+                  '₩${_user.creatorEarningsWon}',
+                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMiniPlayer() {
+    return Container(
+      height: 64,
+      color: const Color(0xFF212121),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              gradient: LinearGradient(
+                colors: [_currentTrack.accentColor, _currentTrack.secondaryColor],
+              ),
+            ),
+            child: const Icon(Icons.graphic_eq, color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _currentTrack.title,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  _currentTrack.artist,
+                  style: const TextStyle(color: Colors.white60, fontSize: 11),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: () => setState(() => _isPlaying = !_isPlaying),
+            icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow),
+          ),
+        ],
+      ),
+    );
+  }
+}

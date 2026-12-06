@@ -1,0 +1,657 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ALBUMS,
+  ARTISTS,
+  INITIAL_PLAYLISTS,
+  TRACKS,
+} from './data/catalog';
+import type {
+  Album,
+  DetailView,
+  MembershipTier,
+  MoodFilter,
+  NavTab,
+  Playlist,
+  RepeatMode,
+  Track,
+  UserAccount,
+} from './types/music';
+import { audioEngine } from './audio/audioEngine';
+import { Header } from './components/Header';
+import { Sidebar } from './components/Sidebar';
+import { PlayerBar } from './components/PlayerBar';
+import { ExpandedPlayer } from './components/ExpandedPlayer';
+import { HomeView } from './components/HomeView';
+import { ExploreView } from './components/ExploreView';
+import { SamplesView } from './components/SamplesView';
+import { LibraryView } from './components/LibraryView';
+import { CreatorStudioView } from './components/CreatorStudioView';
+import { DetailViewPage } from './components/DetailViewPage';
+import { SearchView } from './components/SearchView';
+import { AddToPlaylistModal, CreatePlaylistModal } from './components/Modals';
+import { AdBannerBar, MembershipModal } from './components/MembershipAdModal';
+import { UploadAiTrackModal } from './components/UploadAiTrackModal';
+
+export function App() {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeDetail, setActiveDetail] = useState<DetailView | null>(null);
+  const [selectedMood, setSelectedMood] = useState<MoodFilter>('전체');
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
+
+  const [tracks, setTracks] = useState<Track[]>(TRACKS);
+  const [playlists, setPlaylists] = useState<Playlist[]>(INITIAL_PLAYLISTS);
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set(['trk-1', 'trk-2', 'trk-4']));
+  const [dislikedIds, setDislikedIds] = useState<Set<string>>(() => new Set());
+
+  const [user, setUser] = useState<UserAccount>({
+    loggedIn: true,
+    name: 'FoxCreator',
+    tier: 'free',
+    foxPoints: 320,
+    adViewsCount: 14,
+    creatorEarningsWon: 12400,
+  });
+
+  const [queue, setQueue] = useState<Track[]>(TRACKS);
+  const [currentTrack, setCurrentTrack] = useState<Track>(TRACKS[0]);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+
+  const [volume, setVolume] = useState(0.75);
+  const [muted, setMuted] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>('off');
+  const [shuffle, setShuffle] = useState(false);
+  const [autoplay, setAutoplay] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  const [playCountSinceAd, setPlayCountSinceAd] = useState(0);
+  const [adVisible, setAdVisible] = useState(false);
+  const [adSecondsLeft, setAdSecondsLeft] = useState(0);
+
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [membershipModalOpen, setMembershipModalOpen] = useState(false);
+  const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Ad countdown timer
+  useEffect(() => {
+    if (!adVisible || adSecondsLeft <= 0) return;
+    const timer = window.setTimeout(() => {
+      setAdSecondsLeft((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [adVisible, adSecondsLeft]);
+
+  // Playback progress timer
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(() => {
+      setCurrentTime((prev) => {
+        if (prev + 1 >= currentTrack.durationSec) {
+          handleTrackEnd();
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, currentTrack, queue, repeat, shuffle, autoplay]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'm' || e.key === 'M') {
+        toggleMute();
+      } else if (e.code === 'ArrowRight') {
+        seekTo(Math.min(currentTrack.durationSec, currentTime + 5));
+      } else if (e.code === 'ArrowLeft') {
+        seekTo(Math.max(0, currentTime - 5));
+      } else if (e.code === 'Escape' && isExpanded) {
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, currentTrack, currentTime, muted, isExpanded]);
+
+  const triggerAd = () => {
+    if (user.tier === 'premium') return;
+    setAdVisible(true);
+    setAdSecondsLeft(5);
+  };
+
+  const handleCompleteOrSkipAd = () => {
+    setAdVisible(false);
+    setAdSecondsLeft(0);
+    if (user.loggedIn) {
+      setUser((prev) => ({
+        ...prev,
+        foxPoints: prev.foxPoints + 15,
+        adViewsCount: prev.adViewsCount + 1,
+        creatorEarningsWon: currentTrack.uploadedByUser
+          ? prev.creatorEarningsWon + 45
+          : prev.creatorEarningsWon,
+      }));
+      if (currentTrack.uploadedByUser) {
+        setTracks((prev) =>
+          prev.map((t) =>
+            t.id === currentTrack.id
+              ? {
+                  ...t,
+                  earningsWon: (t.earningsWon ?? 0) + 45,
+                  adImpressions: (t.adImpressions ?? 0) + 1,
+                }
+              : t
+          )
+        );
+      }
+      showToast('광고 시청 완료! 로그인 청취 리워드 +15 FP가 적립되었습니다.');
+    }
+  };
+
+  const playTrack = (track: Track, newQueue?: Track[]) => {
+    if (newQueue && newQueue.length > 0) {
+      setQueue(newQueue);
+    }
+    setCurrentTrack(track);
+    setCurrentTime(0);
+    setIsPlaying(true);
+    audioEngine.start(track, 0);
+
+    if (user.tier !== 'premium') {
+      const nextCount = playCountSinceAd + 1;
+      if (nextCount >= 3) {
+        setPlayCountSinceAd(0);
+        triggerAd();
+      } else {
+        setPlayCountSinceAd(nextCount);
+      }
+    }
+  };
+
+  const togglePlay = () => {
+    if (isPlaying) {
+      setIsPlaying(false);
+      audioEngine.pause();
+    } else {
+      setIsPlaying(true);
+      audioEngine.resume(currentTrack);
+    }
+  };
+
+  const seekTo = (sec: number) => {
+    setCurrentTime(sec);
+    audioEngine.seekToProgress(sec / currentTrack.durationSec);
+  };
+
+  const handleTrackEnd = () => {
+    if (repeat === 'one') {
+      playTrack(currentTrack);
+      return;
+    }
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    if (shuffle && queue.length > 1) {
+      let randIdx = idx;
+      while (randIdx === idx) {
+        randIdx = Math.floor(Math.random() * queue.length);
+      }
+      playTrack(queue[randIdx]);
+      return;
+    }
+    if (idx + 1 < queue.length) {
+      playTrack(queue[idx + 1]);
+    } else if (repeat === 'all' || autoplay) {
+      playTrack(queue[0]);
+    } else {
+      setIsPlaying(false);
+      audioEngine.pause();
+    }
+  };
+
+  const handleNext = () => {
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    if (shuffle && queue.length > 1) {
+      let randIdx = idx;
+      while (randIdx === idx) {
+        randIdx = Math.floor(Math.random() * queue.length);
+      }
+      playTrack(queue[randIdx]);
+      return;
+    }
+    const nextTrack = queue[(idx + 1) % queue.length] || tracks[0];
+    playTrack(nextTrack);
+  };
+
+  const handlePrev = () => {
+    if (currentTime > 3) {
+      seekTo(0);
+      return;
+    }
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    const prevTrack = queue[(idx - 1 + queue.length) % queue.length] || tracks[0];
+    playTrack(prevTrack);
+  };
+
+  const handleVolumeChange = (vol: number) => {
+    setVolume(vol);
+    if (muted && vol > 0) {
+      setMuted(false);
+      audioEngine.setMuted(false);
+    }
+    audioEngine.setVolume(vol);
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    audioEngine.setMuted(next);
+  };
+
+  const toggleRepeat = () => {
+    setRepeat((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
+  };
+
+  const toggleLike = (trackId: string) => {
+    setLikedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(trackId)) {
+        next.delete(trackId);
+        showToast('좋아요 표시한 음악에서 삭제되었습니다.');
+      } else {
+        next.add(trackId);
+        setDislikedIds((d) => {
+          const nd = new Set(d);
+          nd.delete(trackId);
+          return nd;
+        });
+        showToast('좋아요 표시한 음악에 저장되었습니다.');
+      }
+      return next;
+    });
+  };
+
+  const toggleDislike = (trackId: string) => {
+    setDislikedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(trackId)) {
+        next.delete(trackId);
+      } else {
+        next.add(trackId);
+        setLikedIds((l) => {
+          const nl = new Set(l);
+          nl.delete(trackId);
+          return nl;
+        });
+        showToast('이 곡을 싫어요로 표시했습니다.');
+      }
+      return next;
+    });
+  };
+
+  const handlePlayPlaylist = (pl: Playlist) => {
+    const plTracks = pl.trackIds
+      .map((id) => tracks.find((t) => t.id === id))
+      .filter((t): t is Track => Boolean(t));
+    if (plTracks.length > 0) {
+      playTrack(plTracks[0], plTracks);
+    } else {
+      showToast('재생목록에 곡이 없습니다.');
+    }
+  };
+
+  const handlePlayAlbum = (alb: Album) => {
+    const albTracks = tracks.filter((t) => alb.trackIds.includes(t.id));
+    if (albTracks.length > 0) {
+      playTrack(albTracks[0], albTracks);
+    }
+  };
+
+  const handleShufflePlay = (tracksToShuffle: Track[]) => {
+    if (tracksToShuffle.length === 0) return;
+    const copy = [...tracksToShuffle].sort(() => Math.random() - 0.5);
+    setShuffle(true);
+    playTrack(copy[0], copy);
+  };
+
+  const handleCreatePlaylist = (title: string, description: string) => {
+    const colors = [
+      ['#ff4e45', '#2b1055'],
+      ['#00d2ff', '#1e3c72'],
+      ['#f7971e', '#4e2a1e'],
+      ['#11998e', '#091e1c'],
+    ];
+    const pick = colors[playlists.length % colors.length];
+    const newPl: Playlist = {
+      id: `pl-user-${Date.now()}`,
+      title,
+      description: description || '내가 만든 재생목록',
+      creator: user.name,
+      trackIds: [],
+      accentColor: pick[0],
+      secondaryColor: pick[1],
+      isUserCreated: true,
+    };
+    setPlaylists((prev) => [newPl, ...prev]);
+    setActiveDetail({ kind: 'playlist', id: newPl.id });
+    showToast(`"${title}" 재생목록이 만들어졌습니다.`);
+  };
+
+  const handleAddTrackToPlaylist = (playlistId: string, trackId: string) => {
+    setPlaylists((prev) =>
+      prev.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        if (pl.trackIds.includes(trackId)) return pl;
+        return { ...pl, trackIds: [...pl.trackIds, trackId] };
+      })
+    );
+    const targetPl = playlists.find((p) => p.id === playlistId);
+    showToast(`"${targetPl?.title ?? '재생목록'}"에 추가되었습니다.`);
+  };
+
+  const handleRemoveFromPlaylist = (playlistId: string, trackId: string) => {
+    setPlaylists((prev) =>
+      prev.map((pl) =>
+        pl.id === playlistId
+          ? { ...pl, trackIds: pl.trackIds.filter((id) => id !== trackId) }
+          : pl
+      )
+    );
+    showToast('재생목록에서 삭제되었습니다.');
+  };
+
+  const handleSelectTier = (tier: MembershipTier) => {
+    if (tier === 'guest') {
+      setUser((prev) => ({ ...prev, loggedIn: false, tier: 'guest' }));
+      showToast('로그아웃되었습니다. (비로그인 상태에서는 리워드가 적립되지 않습니다)');
+    } else if (tier === 'free') {
+      setUser((prev) => ({ ...prev, loggedIn: true, tier: 'free' }));
+      showToast('일반 로그인 회원(광고 포함 + 청취 리워드 적립)으로 전환되었습니다.');
+    } else {
+      setUser((prev) => ({ ...prev, loggedIn: true, tier: 'premium' }));
+      setAdVisible(false);
+      showToast('MusicFox Premium이 활성화되었습니다! 이제 광고 없이 감상하세요.');
+    }
+  };
+
+  const handleUploadAiTrack = (newTrack: Track) => {
+    setTracks((prev) => [newTrack, ...prev]);
+    playTrack(newTrack, [newTrack, ...tracks]);
+    showToast(`"${newTrack.title}" 업로드 완료! 수익 배분 대상에 등록되었습니다.`);
+  };
+
+  const handleCopyPrompt = (prompt: string) => {
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(prompt);
+    }
+    showToast('AI 프롬프트가 클립보드에 복사되었습니다!');
+  };
+
+  const handleRedeemPoints = () => {
+    if (!user.loggedIn || user.foxPoints < 100) return;
+    const redeemed = user.foxPoints;
+    setUser((prev) => ({ ...prev, foxPoints: 0 }));
+    showToast(`${redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
+  };
+
+  const likedTracks = useMemo(
+    () => tracks.filter((t) => likedIds.has(t.id)),
+    [tracks, likedIds]
+  );
+
+  const handleSelectTab = (tab: NavTab) => {
+    setActiveTab(tab);
+    setActiveDetail(null);
+    setSubmittedSearch('');
+    setIsExpanded(false);
+  };
+
+  const handleOpenDetail = (detail: DetailView) => {
+    setActiveDetail(detail);
+    setSubmittedSearch('');
+    setIsExpanded(false);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#030303] text-white overflow-hidden">
+      <Header
+        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onSearchSubmit={(q) => {
+          setSubmittedSearch(q.trim());
+          setActiveDetail(null);
+          setIsExpanded(false);
+        }}
+        onLogoClick={() => handleSelectTab('home')}
+        tracks={tracks}
+        onPlayTrack={(track) => playTrack(track, tracks)}
+        onNotify={showToast}
+        user={user}
+        onOpenUpload={() => setUploadModalOpen(true)}
+        onOpenMembership={() => setMembershipModalOpen(true)}
+        onOpenStudio={() => handleSelectTab('studio')}
+      />
+
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          activeTab={activeTab}
+          activeDetail={activeDetail}
+          onSelectTab={handleSelectTab}
+          onOpenDetail={handleOpenDetail}
+          playlists={playlists}
+          likedCount={likedIds.size}
+          onCreatePlaylist={() => setCreateModalOpen(true)}
+          onPlayPlaylist={handlePlayPlaylist}
+          onOpenUpload={() => setUploadModalOpen(true)}
+        />
+
+        <main className="flex-1 overflow-y-auto bg-[#030303]">
+          {submittedSearch ? (
+            <SearchView
+              query={submittedSearch}
+              tracks={tracks}
+              albums={ALBUMS}
+              artists={ARTISTS}
+              playlists={playlists}
+              onPlayTrack={playTrack}
+              onOpenDetail={handleOpenDetail}
+              onClearSearch={() => {
+                setSubmittedSearch('');
+                setSearchQuery('');
+              }}
+            />
+          ) : activeDetail ? (
+            <DetailViewPage
+              detail={activeDetail}
+              tracks={tracks}
+              albums={ALBUMS}
+              artists={ARTISTS}
+              playlists={playlists}
+              likedIds={likedIds}
+              currentTrackId={currentTrack.id}
+              isPlaying={isPlaying}
+              onBack={() => setActiveDetail(null)}
+              onPlayTrack={playTrack}
+              onShufflePlay={handleShufflePlay}
+              onToggleLike={toggleLike}
+              onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+              onRemoveFromPlaylist={handleRemoveFromPlaylist}
+              onOpenDetail={handleOpenDetail}
+            />
+          ) : activeTab === 'home' ? (
+            <HomeView
+              selectedMood={selectedMood}
+              onSelectMood={setSelectedMood}
+              tracks={tracks}
+              albums={ALBUMS}
+              artists={ARTISTS}
+              playlists={playlists}
+              currentTrackId={currentTrack.id}
+              isPlaying={isPlaying}
+              likedIds={likedIds}
+              onPlayTrack={playTrack}
+              onPlayPlaylist={handlePlayPlaylist}
+              onPlayAlbum={handlePlayAlbum}
+              onOpenDetail={handleOpenDetail}
+              onToggleLike={toggleLike}
+              onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+              onOpenUpload={() => setUploadModalOpen(true)}
+              onCopyPrompt={handleCopyPrompt}
+            />
+          ) : activeTab === 'explore' ? (
+            <ExploreView
+              albums={ALBUMS}
+              tracks={tracks}
+              onPlayTrack={playTrack}
+              onPlayAlbum={handlePlayAlbum}
+              onOpenDetail={handleOpenDetail}
+              onSelectMoodAndGoHome={(mood) => {
+                setSelectedMood(mood);
+                setActiveTab('home');
+              }}
+            />
+          ) : activeTab === 'samples' ? (
+            <SamplesView
+              tracks={tracks}
+              currentTrackId={currentTrack.id}
+              isPlaying={isPlaying}
+              likedIds={likedIds}
+              onPlayTrack={playTrack}
+              onTogglePlay={togglePlay}
+              onToggleLike={toggleLike}
+              onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+            />
+          ) : activeTab === 'studio' ? (
+            <CreatorStudioView
+              user={user}
+              tracks={tracks}
+              onPlayTrack={playTrack}
+              onOpenUpload={() => setUploadModalOpen(true)}
+              onOpenMembership={() => setMembershipModalOpen(true)}
+              onTriggerAdTest={triggerAd}
+              onRedeemPoints={handleRedeemPoints}
+            />
+          ) : (
+            <LibraryView
+              playlists={playlists}
+              likedTracks={likedTracks}
+              savedAlbums={ALBUMS}
+              followedArtists={ARTISTS}
+              onOpenDetail={handleOpenDetail}
+              onPlayPlaylist={handlePlayPlaylist}
+              onPlayTrack={playTrack}
+              onCreatePlaylist={() => setCreateModalOpen(true)}
+            />
+          )}
+        </main>
+      </div>
+
+      <ExpandedPlayer
+        isOpen={isExpanded}
+        onClose={() => setIsExpanded(false)}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        queue={queue}
+        allTracks={tracks}
+        autoplay={autoplay}
+        onToggleAutoplay={() => setAutoplay((a) => !a)}
+        onSelectTrack={(track) => playTrack(track)}
+        onOpenArtist={(artistId) => handleOpenDetail({ kind: 'artist', id: artistId })}
+      />
+
+      <AdBannerBar
+        visible={adVisible}
+        secondsLeft={adSecondsLeft}
+        loggedIn={user.loggedIn}
+        onSkip={handleCompleteOrSkipAd}
+        onUpgrade={() => setMembershipModalOpen(true)}
+      />
+
+      <PlayerBar
+        track={currentTrack}
+        isPlaying={isPlaying}
+        currentTime={currentTime}
+        volume={volume}
+        muted={muted}
+        repeat={repeat}
+        shuffle={shuffle}
+        isLiked={likedIds.has(currentTrack.id)}
+        isDisliked={dislikedIds.has(currentTrack.id)}
+        isExpanded={isExpanded}
+        onTogglePlay={togglePlay}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        onSeek={seekTo}
+        onVolumeChange={handleVolumeChange}
+        onToggleMute={toggleMute}
+        onToggleRepeat={toggleRepeat}
+        onToggleShuffle={() => setShuffle((s) => !s)}
+        onToggleLike={toggleLike}
+        onToggleDislike={toggleDislike}
+        onToggleExpand={() => setIsExpanded((e) => !e)}
+        onOpenArtist={(artistId) => handleOpenDetail({ kind: 'artist', id: artistId })}
+        onOpenAlbum={(albumId) => handleOpenDetail({ kind: 'album', id: albumId })}
+        onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
+      />
+
+      <CreatePlaylistModal
+        isOpen={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        onCreate={handleCreatePlaylist}
+      />
+
+      <UploadAiTrackModal
+        isOpen={uploadModalOpen}
+        defaultArtist={user.name}
+        onClose={() => setUploadModalOpen(false)}
+        onUploadTrack={handleUploadAiTrack}
+      />
+
+      <MembershipModal
+        isOpen={membershipModalOpen}
+        user={user}
+        onClose={() => setMembershipModalOpen(false)}
+        onSelectTier={handleSelectTier}
+      />
+
+      <AddToPlaylistModal
+        track={playlistTargetTrack}
+        playlists={playlists}
+        onClose={() => setPlaylistTargetTrack(null)}
+        onAddTrack={handleAddTrackToPlaylist}
+        onOpenCreatePlaylist={() => setCreateModalOpen(true)}
+      />
+
+      {toast && (
+        <div className="fixed bottom-24 left-6 z-50 bg-[#282828] text-white text-sm px-4 py-2.5 rounded-lg shadow-xl border border-white/10">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

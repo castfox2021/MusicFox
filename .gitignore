@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+
+# Build outputs
+dist/
+backend/dist/
+
+# Environment files
+.env
+backend/.env
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Flutter build & cache
+flutter_app/.dart_tool/
+flutter_app/build/
+flutter_app/.flutter-plugins
+flutter_app/.flutter-plugins-dependencies

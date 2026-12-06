@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: musicfox-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: musicfox
+      POSTGRES_PASSWORD: musicfox_dev_password
+      POSTGRES_DB: musicfox
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+
+volumes:
+  postgres_data:

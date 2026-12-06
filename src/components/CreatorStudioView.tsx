@@ -1,0 +1,220 @@
+import React from 'react';
+import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv } from 'lucide-react';
+import type { Track, UserAccount } from '../types/music';
+import { Artwork } from './Artwork';
+
+interface CreatorStudioViewProps {
+  user: UserAccount;
+  tracks: Track[];
+  onPlayTrack: (track: Track, queue?: Track[]) => void;
+  onOpenUpload: () => void;
+  onOpenMembership: () => void;
+  onTriggerAdTest: () => void;
+  onRedeemPoints: () => void;
+}
+
+export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
+  user,
+  tracks,
+  onPlayTrack,
+  onOpenUpload,
+  onOpenMembership,
+  onTriggerAdTest,
+  onRedeemPoints,
+}) => {
+  const userUploadedTracks = tracks.filter((t) => t.uploadedByUser);
+  const aiTracks = tracks.filter((t) => t.isAiGenerated);
+  const displayTracks = userUploadedTracks.length > 0 ? userUploadedTracks : aiTracks.slice(0, 4);
+
+  const totalCreatorWon =
+    user.creatorEarningsWon +
+    userUploadedTracks.reduce((acc, t) => acc + (t.earningsWon ?? 0), 0);
+
+  return (
+    <div className="px-6 md:px-10 py-6 space-y-8 pb-14 max-w-6xl">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#fbbf24]">
+            <Coins className="w-4 h-4" />
+            <span>MUSICFOX CREATOR & REWARD STUDIO</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black text-white mt-1">
+            내 수익 & 청취 리워드
+          </h1>
+          <p className="text-xs sm:text-sm text-[#aaaaaa] mt-1">
+            로그인한 청취자는 광고 수익의 20%를, AI 음악 업로더는 광고 60% + Premium 풀 70%를 배분받습니다.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenMembership}
+            className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+          >
+            <Crown className="w-4 h-4 text-[#ff4e45]" />
+            <span>{user.tier === 'premium' ? 'Premium 이용 중' : 'Premium 업그레이드'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="px-4 py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>AI 음악 올리기</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Card 1: Listener Reward Wallet */}
+        <div className="p-5 rounded-2xl bg-gradient-to-br from-[#2a1f0d] to-[#161616] border border-[#f7971e]/30">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#fbbf24]">청취 리워드 지갑 (20% 공유)</span>
+            <Coins className="w-4 h-4 text-[#fbbf24]" />
+          </div>
+          <div className="text-3xl font-black text-white mt-2 tabular-nums">
+            {user.loggedIn ? `${user.foxPoints.toLocaleString()} FP` : '로그인 필요'}
+          </div>
+          <div className="text-xs text-[#aaaaaa] mt-1">
+            광고 시청 기여 {user.adViewsCount}회 • 1 FP = ₩1 가치
+          </div>
+          <div className="mt-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onRedeemPoints}
+              disabled={!user.loggedIn || user.foxPoints < 100}
+              className="px-3.5 py-1.5 rounded-full bg-[#fbbf24] text-black text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              포인트 정산 / 할인 적용
+            </button>
+            {user.tier !== 'premium' && (
+              <button
+                type="button"
+                onClick={onTriggerAdTest}
+                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white flex items-center gap-1 cursor-pointer"
+              >
+                <Tv className="w-3.5 h-3.5" />
+                <span>광고 체험</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Card 2: Creator Revenue */}
+        <div className="p-5 rounded-2xl bg-gradient-to-br from-[#2b121b] to-[#161616] border border-[#ff4e45]/30">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#ff6b63]">AI 크리에이터 예상 수익 (우대 배분)</span>
+            <TrendingUp className="w-4 h-4 text-[#ff6b63]" />
+          </div>
+          <div className="text-3xl font-black text-white mt-2 tabular-nums">
+            ₩{totalCreatorWon.toLocaleString()}
+          </div>
+          <div className="text-xs text-[#aaaaaa] mt-1">
+            내가 올린 AI 곡 {userUploadedTracks.length}곡 • 광고 60% + Premium 70%
+          </div>
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              className="px-3.5 py-1.5 rounded-full bg-[#ff4e45] text-white text-xs font-bold cursor-pointer"
+            >
+              새 AI 트랙으로 수익 늘리기
+            </button>
+          </div>
+        </div>
+
+        {/* Card 3: Revenue Share Formula */}
+        <div className="p-5 rounded-2xl bg-[#161616] border border-white/10 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#3ea6ff]">수익 배분 구조</span>
+              <Sparkles className="w-4 h-4 text-[#3ea6ff]" />
+            </div>
+            <div className="mt-3 space-y-2 text-xs">
+              <div className="flex justify-between text-[#cccccc]">
+                <span>일반 회원 광고 → 크리에이터</span>
+                <span className="font-bold text-white">60%</span>
+              </div>
+              <div className="flex justify-between text-[#cccccc]">
+                <span>일반 회원 광고 → 로그인 청취자</span>
+                <span className="font-bold text-[#fbbf24]">20%</span>
+              </div>
+              <div className="flex justify-between text-[#cccccc]">
+                <span>Premium 구독 풀 → 크리에이터</span>
+                <span className="font-bold text-[#ff6b63]">70%</span>
+              </div>
+            </div>
+          </div>
+          <div className="text-[11px] text-[#aaaaaa] mt-3 pt-2 border-t border-white/10">
+            올린 음악 수익은 청취 리워드보다 평균 3~5배 높은 비중으로 정산됩니다.
+          </div>
+        </div>
+      </div>
+
+      {/* Creator Track Earnings Table */}
+      <section>
+        <h2 className="text-lg font-bold text-white mb-3">
+          {userUploadedTracks.length > 0
+            ? '내가 업로드한 AI 음악 수익 현황'
+            : '인기 AI 크리에이터 트랙 수익 예시 (직접 곡을 올려보세요!)'}
+        </h2>
+
+        <div className="rounded-xl border border-white/10 bg-[#141414] overflow-hidden">
+          <div className="divide-y divide-white/[0.06]">
+            {displayTracks.map((track) => (
+              <div
+                key={track.id}
+                className="flex items-center justify-between gap-4 p-3.5 hover:bg-white/[0.05] transition-colors"
+              >
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onPlayTrack(track, displayTracks)}
+                    className="relative group shrink-0 cursor-pointer"
+                  >
+                    <Artwork
+                      accentColor={track.accentColor}
+                      secondaryColor={track.secondaryColor}
+                      pattern={track.artPattern}
+                      size="sm"
+                    />
+                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center rounded transition-opacity">
+                      <Play className="w-4 h-4 fill-white text-white ml-0.5" />
+                    </div>
+                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-white truncate">
+                        {track.title}
+                      </span>
+                      {track.aiTool && (
+                        <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-[#fbbf24]">
+                          {track.aiTool}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#aaaaaa] truncate mt-0.5">
+                      {track.artist} • {track.plays}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-bold text-[#ff6b63] tabular-nums">
+                    ₩{(track.earningsWon ?? 0).toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-[#aaaaaa] tabular-nums">
+                    광고 {(track.adImpressions ?? 0).toLocaleString()}회 노출
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
