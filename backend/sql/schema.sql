@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS reward_ledger (
 INSERT INTO users (id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won)
 VALUES (
   '11111111-1111-1111-1111-111111111111',
-  'creator@musicfox.ai',
+  'creator@musicfox.live',
   'FoxCreator',
   'free',
   320,

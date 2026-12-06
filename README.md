@@ -1,6 +1,9 @@
-# MusicFox 🦊🎵
+# MusicFox 🦊🎵 ([MusicFox.live](https://musicfox.live))
 
 YouTube Music 스타일의 UI/UX에 **AI 음악 크리에이터 쇼케이스**, **일반(광고+청취 리워드) / Premium(광고 제거) 멤버십**, **PostgreSQL 기반 수익 배분 백엔드**, **Flutter 모바일 앱**을 통합한 모노레포입니다.
+
+- **공식 도메인**: `https://musicfox.live`
+- **API 엔드포인트**: `https://api.musicfox.live/api`
 
 ## 프로젝트 구조
 

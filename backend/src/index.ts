@@ -4,8 +4,20 @@ import { pool } from './db.js';
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
+const allowedOrigins = (
+  process.env.CORS_ORIGIN ??
+  'https://musicfox.live,https://www.musicfox.live,http://localhost:5173'
+)
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
 
-app.use(cors());
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  })
+);
 app.use(express.json());
 
 const DEMO_USER_ID = '11111111-1111-1111-1111-111111111111';
@@ -13,7 +25,7 @@ const DEMO_USER_ID = '11111111-1111-1111-1111-111111111111';
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
-    res.json({ ok: true, database: 'postgresql' });
+    res.json({ ok: true, database: 'postgresql', domain: process.env.APP_DOMAIN ?? 'musicfox.live' });
   } catch (err) {
     res.status(500).json({ ok: false, database: 'postgresql', error: String(err) });
   }
