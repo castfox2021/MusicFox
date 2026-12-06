@@ -1,7 +1,9 @@
 import fs from 'node:fs';
+import bcrypt from 'bcryptjs';
 import express from 'express';
 import cors from 'cors';
 import { pool } from './db.js';
+import { requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import {
   buildMediaKey,
   createPresignedUploadUrl,
@@ -30,8 +32,6 @@ app.use(
 );
 app.use(express.json());
 
-const DEMO_USER_ID = '11111111-1111-1111-1111-111111111111';
-
 function getApiOrigin(req: express.Request): string {
   const proto = req.headers['x-forwarded-proto'] ?? req.protocol;
   const host = req.headers['x-forwarded-host'] ?? req.get('host') ?? `localhost:${port}`;
@@ -52,8 +52,84 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// Issue presigned upload URL (R2 direct PUT or local fallback)
-app.post('/api/media/upload-url', async (req, res) => {
+// --- Auth Routes ---
+app.post('/api/auth/register', async (req, res) => {
+  const { email, password, display_name } = req.body ?? {};
+  if (!email || !password || String(password).length < 6) {
+    res.status(400).json({ error: 'Valid email and password (min 6 chars) required' });
+    return;
+  }
+  try {
+    const hash = await bcrypt.hash(String(password), 10);
+    const result = await pool.query(
+      `INSERT INTO users (email, password_hash, display_name)
+       VALUES ($1, $2, $3)
+       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+      [String(email).toLowerCase().trim(), hash, String(display_name || email.split('@')[0]).trim()]
+    );
+    const user = result.rows[0];
+    const token = signAuthToken({ userId: user.id, email: user.email });
+    res.status(201).json({ token, user });
+  } catch (err: unknown) {
+    const pgErr = err as { code?: string };
+    if (pgErr?.code === '23505') {
+      res.status(409).json({ error: 'Email already registered' });
+      return;
+    }
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body ?? {};
+  if (!email || !password) {
+    res.status(400).json({ error: 'Email and password required' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `SELECT id, email, password_hash, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won
+       FROM users WHERE email = $1`,
+      [String(email).toLowerCase().trim()]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      res.status(401).json({ error: 'Invalid credentials' });
+      return;
+    }
+    if (row.password_hash) {
+      const ok = await bcrypt.compare(String(password), row.password_hash);
+      if (!ok) {
+        res.status(401).json({ error: 'Invalid credentials' });
+        return;
+      }
+    }
+    const { password_hash: _ignored, ...user } = row;
+    const token = signAuthToken({ userId: user.id, email: user.email });
+    res.json({ token, user });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won FROM users WHERE id = $1',
+      [req.userId]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+// --- Media Upload & 6-hour Signed Playback ---
+app.post('/api/media/upload-url', requireAuth, async (req: AuthedRequest, res) => {
   const { fileName, contentType, mediaKind } = req.body ?? {};
   if (!fileName || (mediaKind !== 'audio' && mediaKind !== 'video')) {
     res.status(400).json({ error: 'fileName and mediaKind (audio|video) are required' });
@@ -72,7 +148,6 @@ app.post('/api/media/upload-url', async (req, res) => {
   }
 });
 
-// Local disk fallback upload endpoint (used only when R2 env vars are unset)
 app.put(
   '/api/media/local-upload',
   express.raw({ type: '*/*', limit: '600mb' }),
@@ -92,7 +167,6 @@ app.put(
   }
 );
 
-// Issue 6-hour signed playback URLs for audio & music video
 app.get('/api/media/play-url/:trackId', async (req, res) => {
   try {
     const result = await pool.query(
@@ -126,7 +200,6 @@ app.get('/api/media/play-url/:trackId', async (req, res) => {
   }
 });
 
-// Local disk fallback streaming endpoint with 6-hour HMAC verification & Range support
 app.get('/api/media/stream', (req, res) => {
   const key = String(req.query.key ?? '');
   const exp = Number(req.query.exp ?? 0);
@@ -171,19 +244,8 @@ app.get('/api/media/stream', (req, res) => {
   }
 });
 
-app.get('/api/me', async (_req, res) => {
-  try {
-    const result = await pool.query(
-      'SELECT id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won FROM users WHERE id = $1',
-      [DEMO_USER_ID]
-    );
-    res.json(result.rows[0] ?? null);
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-  }
-});
-
-app.patch('/api/me/membership', async (req, res) => {
+// --- Membership, Tracks, Ads, Ledger ---
+app.patch('/api/me/membership', requireAuth, async (req: AuthedRequest, res) => {
   const tier = req.body?.membership_tier;
   if (tier !== 'free' && tier !== 'premium') {
     res.status(400).json({ error: 'membership_tier must be free or premium' });
@@ -192,7 +254,7 @@ app.patch('/api/me/membership', async (req, res) => {
   try {
     const result = await pool.query(
       'UPDATE users SET membership_tier = $1 WHERE id = $2 RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won',
-      [tier, DEMO_USER_ID]
+      [tier, req.userId]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -202,16 +264,14 @@ app.patch('/api/me/membership', async (req, res) => {
 
 app.get('/api/tracks', async (_req, res) => {
   try {
-    const result = await pool.query(
-      'SELECT * FROM tracks ORDER BY created_at DESC'
-    );
+    const result = await pool.query('SELECT * FROM tracks ORDER BY created_at DESC');
     res.json(result.rows);
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
 });
 
-app.post('/api/tracks', async (req, res) => {
+app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
   const {
     title,
     artist,
@@ -237,7 +297,7 @@ app.post('/api/tracks', async (req, res) => {
        VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
       [
-        DEMO_USER_ID,
+        req.userId,
         title,
         artist,
         genre,
@@ -256,8 +316,7 @@ app.post('/api/tracks', async (req, res) => {
   }
 });
 
-// Record ad completion: 20% (15 FP) to logged-in listener, 60% (45 won) to AI track creator
-app.post('/api/ads/complete', async (req, res) => {
+app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
   const { track_id } = req.body ?? {};
   const client = await pool.connect();
   try {
@@ -266,7 +325,7 @@ app.post('/api/ads/complete', async (req, res) => {
     await client.query(
       `INSERT INTO ad_events (listener_user_id, track_id, ad_revenue_won, listener_reward_fp, creator_share_won, platform_share_won)
        VALUES ($1, $2, 75, 15, 45, 15)`,
-      [DEMO_USER_ID, track_id ?? null]
+      [req.userId, track_id ?? null]
     );
 
     const userRes = await client.query(
@@ -275,13 +334,13 @@ app.post('/api/ads/complete', async (req, res) => {
            ad_views_count = ad_views_count + 1
        WHERE id = $1
        RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
-      [DEMO_USER_ID]
+      [req.userId]
     );
 
     await client.query(
       `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
        VALUES ($1, 'listener_ad_reward', 15, '광고 시청 완료 청취 리워드 (+15 FP)')`,
-      [DEMO_USER_ID]
+      [req.userId]
     );
 
     if (track_id) {
@@ -304,6 +363,53 @@ app.post('/api/ads/complete', async (req, res) => {
 
     await client.query('COMMIT');
     res.json({ user: userRes.rows[0], reward_fp: 15 });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
+  }
+});
+
+app.get('/api/studio/ledger', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, kind, amount_fp_or_won, description, created_at FROM reward_ledger WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+      [req.userId]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/studio/redeem', requireAuth, async (req: AuthedRequest, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const userRes = await client.query(
+      'SELECT fox_points FROM users WHERE id = $1 FOR UPDATE',
+      [req.userId]
+    );
+    const points = Number(userRes.rows[0]?.fox_points ?? 0);
+    if (points < 100) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Minimum 100 FP required to redeem' });
+      return;
+    }
+
+    const updated = await client.query(
+      `UPDATE users SET fox_points = 0 WHERE id = $1
+       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+      [req.userId]
+    );
+    await client.query(
+      `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+       VALUES ($1, 'redeem', $2, 'Fox Point 정산 / 할인 적용')`,
+      [req.userId, -points]
+    );
+    await client.query('COMMIT');
+    res.json({ user: updated.rows[0], redeemed: points });
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: String(err) });

@@ -70,14 +70,18 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     setUploading(true);
     let audioUrl: string | undefined;
     let videoUrl: string | undefined;
+    let audioKey: string | null = null;
+    let videoKey: string | null = null;
     try {
       if (audioFile) {
         const res = await uploadMediaFile(audioFile, 'audio');
         audioUrl = res.previewUrl;
+        audioKey = res.key;
       }
       if (videoFile) {
         const res = await uploadMediaFile(videoFile, 'video');
         videoUrl = res.previewUrl;
+        videoKey = res.key;
       }
     } finally {
       setUploading(false);
@@ -126,6 +130,8 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       aiPrompt: aiPrompt.trim() || `${genre}, ${mood} mood, created with ${aiTool}`,
       audioUrl,
       videoUrl,
+      audioKey,
+      videoKey,
       mediaType: audioUrl && videoUrl ? 'both' : videoUrl ? 'video' : 'audio',
       uploadedByUser: true,
       earningsWon: 0,

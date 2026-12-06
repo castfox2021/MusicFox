@@ -1,3 +1,5 @@
+import { getAuthToken } from './api';
+
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
 
@@ -14,9 +16,17 @@ export async function uploadMediaFile(
   const blobUrl = URL.createObjectURL(file);
 
   try {
+    const token = getAuthToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
     const presignRes = await fetch(`${API_BASE}/media/upload-url`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         fileName: file.name,
         contentType: file.type || (mediaKind === 'video' ? 'video/mp4' : 'audio/mpeg'),

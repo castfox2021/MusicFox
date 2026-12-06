@@ -1,0 +1,133 @@
+const API_BASE =
+  import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
+
+const TOKEN_KEY = 'musicfox_jwt';
+
+export function getAuthToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setAuthToken(token: string | null) {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T | null> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export interface ApiUser {
+  id: string;
+  email: string;
+  display_name: string;
+  membership_tier: 'free' | 'premium';
+  fox_points: number;
+  ad_views_count: number;
+  creator_earnings_won: number;
+}
+
+export async function apiRegister(params: {
+  email: string;
+  password: string;
+  display_name: string;
+}): Promise<{ token: string; user: ApiUser } | null> {
+  const data = await apiFetch<{ token: string; user: ApiUser }>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  if (data?.token) setAuthToken(data.token);
+  return data;
+}
+
+export async function apiLogin(params: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: ApiUser } | null> {
+  const data = await apiFetch<{ token: string; user: ApiUser }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  if (data?.token) setAuthToken(data.token);
+  return data;
+}
+
+export async function apiFetchMe(): Promise<ApiUser | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiUser>('/auth/me');
+}
+
+export async function apiUpdateMembership(
+  tier: 'free' | 'premium'
+): Promise<ApiUser | null> {
+  return apiFetch<ApiUser>('/me/membership', {
+    method: 'PATCH',
+    body: JSON.stringify({ membership_tier: tier }),
+  });
+}
+
+export async function apiCompleteAd(
+  trackId?: string
+): Promise<{ user: ApiUser; reward_fp: number } | null> {
+  return apiFetch<{ user: ApiUser; reward_fp: number }>('/ads/complete', {
+    method: 'POST',
+    body: JSON.stringify({ track_id: trackId }),
+  });
+}
+
+export async function apiRedeemPoints(): Promise<{
+  user: ApiUser;
+  redeemed: number;
+} | null> {
+  return apiFetch<{ user: ApiUser; redeemed: number }>('/studio/redeem', {
+    method: 'POST',
+  });
+}
+
+export async function apiCreateTrack(params: {
+  title: string;
+  artist: string;
+  genre: string;
+  moods: string[];
+  ai_tool?: string;
+  ai_prompt?: string;
+  audio_key?: string | null;
+  video_key?: string | null;
+}): Promise<Record<string, unknown> | null> {
+  return apiFetch<Record<string, unknown>>('/tracks', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function apiGetPlaybackUrls(trackId: string): Promise<{
+  audioUrl: string | null;
+  videoUrl: string | null;
+  expiresInSec: number;
+  storage: string;
+} | null> {
+  return apiFetch(`/media/play-url/${encodeURIComponent(trackId)}`);
+}

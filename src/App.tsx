@@ -31,6 +31,15 @@ import { SearchView } from './components/SearchView';
 import { AddToPlaylistModal, CreatePlaylistModal } from './components/Modals';
 import { AdBannerBar, MembershipModal } from './components/MembershipAdModal';
 import { UploadAiTrackModal } from './components/UploadAiTrackModal';
+import { AuthModal } from './components/AuthModal';
+import {
+  apiCompleteAd,
+  apiCreateTrack,
+  apiFetchMe,
+  apiRedeemPoints,
+  apiUpdateMembership,
+  setAuthToken,
+} from './services/api';
 
 export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -74,8 +83,24 @@ export function App() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [membershipModalOpen, setMembershipModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Restore authenticated user session from backend if JWT exists
+  useEffect(() => {
+    void apiFetchMe().then((me) => {
+      if (!me) return;
+      setUser({
+        loggedIn: true,
+        name: me.display_name,
+        tier: me.membership_tier,
+        foxPoints: me.fox_points,
+        adViewsCount: me.ad_views_count,
+        creatorEarningsWon: me.creator_earnings_won,
+      });
+    });
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -146,6 +171,16 @@ export function App() {
     setAdVisible(false);
     setAdSecondsLeft(0);
     if (user.loggedIn) {
+      void apiCompleteAd(currentTrack.id).then((res) => {
+        if (res?.user) {
+          setUser((prev) => ({
+            ...prev,
+            foxPoints: res.user.fox_points,
+            adViewsCount: res.user.ad_views_count,
+            creatorEarningsWon: res.user.creator_earnings_won,
+          }));
+        }
+      });
       setUser((prev) => ({
         ...prev,
         foxPoints: prev.foxPoints + 15,
@@ -383,12 +418,23 @@ export function App() {
 
   const handleSelectTier = (tier: MembershipTier) => {
     if (tier === 'guest') {
+      setAuthToken(null);
       setUser((prev) => ({ ...prev, loggedIn: false, tier: 'guest' }));
       showToast('로그아웃되었습니다. (비로그인 상태에서는 리워드가 적립되지 않습니다)');
     } else if (tier === 'free') {
+      if (!user.loggedIn) {
+        setAuthModalOpen(true);
+        return;
+      }
+      void apiUpdateMembership('free');
       setUser((prev) => ({ ...prev, loggedIn: true, tier: 'free' }));
       showToast('일반 로그인 회원(광고 포함 + 청취 리워드 적립)으로 전환되었습니다.');
     } else {
+      if (!user.loggedIn) {
+        setAuthModalOpen(true);
+        return;
+      }
+      void apiUpdateMembership('premium');
       setUser((prev) => ({ ...prev, loggedIn: true, tier: 'premium' }));
       setAdVisible(false);
       showToast('MusicFox Premium이 활성화되었습니다! 이제 광고 없이 감상하세요.');
@@ -396,6 +442,16 @@ export function App() {
   };
 
   const handleUploadAiTrack = (newTrack: Track) => {
+    void apiCreateTrack({
+      title: newTrack.title,
+      artist: newTrack.artist,
+      genre: newTrack.genre,
+      moods: newTrack.moods,
+      ai_tool: newTrack.aiTool,
+      ai_prompt: newTrack.aiPrompt,
+      audio_key: newTrack.audioKey,
+      video_key: newTrack.videoKey,
+    });
     setTracks((prev) => [newTrack, ...prev]);
     playTrack(newTrack, [newTrack, ...tracks]);
     showToast(`"${newTrack.title}" 업로드 완료! 수익 배분 대상에 등록되었습니다.`);
@@ -411,6 +467,7 @@ export function App() {
   const handleRedeemPoints = () => {
     if (!user.loggedIn || user.foxPoints < 100) return;
     const redeemed = user.foxPoints;
+    void apiRedeemPoints();
     setUser((prev) => ({ ...prev, foxPoints: 0 }));
     showToast(`${redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
   };
@@ -635,6 +692,26 @@ export function App() {
         user={user}
         onClose={() => setMembershipModalOpen(false)}
         onSelectTier={handleSelectTier}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={(apiUser) => {
+          setUser({
+            loggedIn: true,
+            name: apiUser.display_name,
+            tier: apiUser.membership_tier,
+            foxPoints: apiUser.fox_points,
+            adViewsCount: apiUser.ad_views_count,
+            creatorEarningsWon: apiUser.creator_earnings_won,
+          });
+          showToast(`${apiUser.display_name}님, 환영합니다!`);
+        }}
+        onOfflineDemoLogin={(name) => {
+          setUser((prev) => ({ ...prev, loggedIn: true, tier: 'free', name }));
+          showToast(`${name}님(데모 세션)으로 로그인되었습니다.`);
+        }}
       />
 
       <AddToPlaylistModal

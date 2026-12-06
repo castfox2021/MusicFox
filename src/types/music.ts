@@ -49,6 +49,8 @@ export interface Track {
   aiPrompt?: string;
   audioUrl?: string;
   videoUrl?: string;
+  audioKey?: string | null;
+  videoKey?: string | null;
   mediaType?: 'audio' | 'video' | 'both';
   uploadedByUser?: boolean;
   earningsWon?: number;
