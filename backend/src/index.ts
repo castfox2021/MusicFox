@@ -430,24 +430,54 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
   const listenedSec = Number(req.body?.listened_sec ?? 0);
   const isMuted = Boolean(req.body?.is_muted ?? false);
   const userId = req.body?.user_id ?? null;
+  const DAY1_PLAY_REWARD_WON = 12;
 
+  const client = await pool.connect();
   try {
-    await pool.query(
+    await client.query('BEGIN');
+    await client.query(
       `INSERT INTO play_events (user_id, track_id, listened_sec, is_muted)
        VALUES ($1, $2, $3, $4)`,
       [userId, req.params.trackId, listenedSec, isMuted]
     );
 
+    let creatorCreditedWon = 0;
     if (listenedSec >= 30 && !isMuted) {
-      await pool.query(
-        `UPDATE tracks SET plays_count = plays_count + 1 WHERE id::text = $1`,
-        [req.params.trackId]
+      const trkRes = await client.query(
+        `UPDATE tracks
+         SET plays_count = plays_count + 1,
+             earnings_won = earnings_won + $2
+         WHERE id::text = $1
+         RETURNING creator_user_id, title`,
+        [req.params.trackId, DAY1_PLAY_REWARD_WON]
       );
+      const creatorId = trkRes.rows[0]?.creator_user_id;
+      const trackTitle = trkRes.rows[0]?.title ?? 'AI 트랙';
+      if (creatorId) {
+        creatorCreditedWon = DAY1_PLAY_REWARD_WON;
+        await client.query(
+          `UPDATE users SET creator_earnings_won = creator_earnings_won + $2 WHERE id = $1`,
+          [creatorId, DAY1_PLAY_REWARD_WON]
+        );
+        await client.query(
+          `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+           VALUES ($1, 'creator_day1_play', $2, $3)`,
+          [creatorId, DAY1_PLAY_REWARD_WON, `"${trackTitle}" Day-1 완청 수익 (+₩${DAY1_PLAY_REWARD_WON})`]
+        );
+      }
     }
 
-    res.json({ ok: true, counted: listenedSec >= 30 && !isMuted });
+    await client.query('COMMIT');
+    res.json({
+      ok: true,
+      counted: listenedSec >= 30 && !isMuted,
+      creatorCreditedWon,
+    });
   } catch (err) {
+    await client.query('ROLLBACK');
     res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
   }
 });
 
@@ -577,6 +607,42 @@ app.post('/api/studio/redeem', requireAuth, async (req: AuthedRequest, res) => {
     );
     await client.query('COMMIT');
     res.json({ user: updated.rows[0], redeemed: points });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/studio/withdraw-creator', requireAuth, async (req: AuthedRequest, res) => {
+  const MIN_PAYOUT_WON = 10000;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const userRes = await client.query(
+      'SELECT creator_earnings_won FROM users WHERE id = $1 FOR UPDATE',
+      [req.userId]
+    );
+    const earnings = Number(userRes.rows[0]?.creator_earnings_won ?? 0);
+    if (earnings < MIN_PAYOUT_WON) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: `Minimum ₩${MIN_PAYOUT_WON.toLocaleString()} required to withdraw` });
+      return;
+    }
+
+    const updated = await client.query(
+      `UPDATE users SET creator_earnings_won = 0 WHERE id = $1
+       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+      [req.userId]
+    );
+    await client.query(
+      `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+       VALUES ($1, 'creator_withdraw', $2, '크리에이터 Day-1 수익 출금 신청')`,
+      [req.userId, -earnings]
+    );
+    await client.query('COMMIT');
+    res.json({ user: updated.rows[0], withdrawnWon: earnings });
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: String(err) });

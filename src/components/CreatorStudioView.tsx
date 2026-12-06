@@ -12,6 +12,7 @@ interface CreatorStudioViewProps {
   onOpenMembership: () => void;
   onTriggerAdTest: () => void;
   onRedeemPoints: () => void;
+  onWithdrawCreator: () => void;
 }
 
 export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
@@ -22,6 +23,7 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   onOpenMembership,
   onTriggerAdTest,
   onRedeemPoints,
+  onWithdrawCreator,
 }) => {
   const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
 
@@ -138,25 +140,47 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
           </div>
         </div>
 
-        {/* Card 2: Creator Revenue */}
+        {/* Card 2: Creator Revenue (Day-1 Instant Monetization) */}
         <div className="p-5 rounded-2xl bg-gradient-to-br from-[#2b121b] to-[#161616] border border-[#ff4e45]/30">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#ff6b63]">AI 크리에이터 예상 수익 (우대 배분)</span>
+            <span className="text-xs font-semibold text-[#ff6b63]">
+              Day-1 즉시 수익화 (구독자 0명 가능)
+            </span>
             <TrendingUp className="w-4 h-4 text-[#ff6b63]" />
           </div>
           <div className="text-3xl font-black text-white mt-2 tabular-nums">
             ₩{totalCreatorWon.toLocaleString()}
           </div>
           <div className="text-xs text-[#aaaaaa] mt-1">
-            내가 올린 AI 곡 {userUploadedTracks.length}곡 • 광고 60% + Premium 70%
+            업로드 {userUploadedTracks.length}곡 • 첫 30초 완청부터 +₩12 & 광고 60% 즉시 적립
           </div>
-          <div className="mt-4">
+          <div className="mt-3">
+            <div className="flex justify-between text-[11px] text-[#aaaaaa] mb-1">
+              <span>출금 최소 기준 (₩10,000)</span>
+              <span>{Math.min(100, Math.round((user.creatorEarningsWon / 10000) * 100))}%</span>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-[#ff4e45] rounded-full transition-all"
+                style={{ width: `${Math.min(100, (user.creatorEarningsWon / 10000) * 100)}%` }}
+              />
+            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!user.loggedIn || user.creatorEarningsWon < 10000}
+              onClick={onWithdrawCreator}
+              className="px-3.5 py-1.5 rounded-full bg-[#ff4e45] text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              {user.creatorEarningsWon >= 10000 ? '출금 신청하기' : '₩10,000부터 출금'}
+            </button>
             <button
               type="button"
               onClick={onOpenUpload}
-              className="px-3.5 py-1.5 rounded-full bg-[#ff4e45] text-white text-xs font-bold cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs cursor-pointer"
             >
-              새 AI 트랙으로 수익 늘리기
+              곡 올리기
             </button>
           </div>
         </div>

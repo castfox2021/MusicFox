@@ -525,12 +525,17 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('AI 크리에이터 예상 수익 (광고 60% + Premium 70%)',
+                const Text('Day-1 즉시 수익화 (구독자 0명 가능 • 30초 완청 +₩12)',
                     style: TextStyle(color: Color(0xFFFF6B63))),
                 const SizedBox(height: 6),
                 Text(
                   '₩${_user.creatorEarningsWon}',
                   style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '₩10,000 이상 적립 시 출금 가능',
+                  style: TextStyle(color: Colors.white60, fontSize: 12),
                 ),
               ],
             ),

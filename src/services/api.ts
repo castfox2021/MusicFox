@@ -180,7 +180,13 @@ export async function apiPostComment(
 
 export interface ApiLedgerItem {
   id: string;
-  kind: 'listener_ad_reward' | 'creator_ad_share' | 'creator_premium_share' | 'redeem';
+  kind:
+    | 'listener_ad_reward'
+    | 'creator_ad_share'
+    | 'creator_premium_share'
+    | 'creator_day1_play'
+    | 'creator_withdraw'
+    | 'redeem';
   amount_fp_or_won: number;
   description: string;
   created_at: string;
@@ -188,6 +194,27 @@ export interface ApiLedgerItem {
 
 export async function apiGetLedger(): Promise<ApiLedgerItem[] | null> {
   return apiFetch<ApiLedgerItem[]>('/studio/ledger');
+}
+
+export async function apiRecordPlay(params: {
+  trackId: string;
+  listenedSec: number;
+  isMuted: boolean;
+}): Promise<{ ok: boolean; counted: boolean; creatorCreditedWon?: number } | null> {
+  return apiFetch(`/tracks/${encodeURIComponent(params.trackId)}/play`, {
+    method: 'POST',
+    body: JSON.stringify({
+      listened_sec: params.listenedSec,
+      is_muted: params.isMuted,
+    }),
+  });
+}
+
+export async function apiWithdrawCreatorEarnings(): Promise<{
+  user: ApiUser;
+  withdrawnWon: number;
+} | null> {
+  return apiFetch('/studio/withdraw-creator', { method: 'POST' });
 }
 
 export async function apiCreateCheckout(

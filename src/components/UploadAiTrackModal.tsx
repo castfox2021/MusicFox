@@ -299,7 +299,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
 
           <div className="p-3 rounded-lg bg-[#f7971e]/10 border border-[#f7971e]/25 text-xs text-[#fbbf24] flex items-center gap-2">
             <Music className="w-4 h-4 shrink-0" />
-            <span>업로드 시 광고 수익 60% + Premium 풀 70%가 크리에이터에게 배분됩니다.</span>
+            <span>
+              <strong>Day-1 즉시 수익화:</strong> 구독자 0명이어도 첫 30초 완청(+₩12)과 광고 60% 수익이 바로 적립됩니다.
+            </span>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

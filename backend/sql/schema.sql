@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS tracks (
   audio_key TEXT,
   video_key TEXT,
   media_type TEXT NOT NULL DEFAULT 'audio' CHECK (media_type IN ('audio', 'video', 'both')),
+  monetized BOOLEAN NOT NULL DEFAULT TRUE,
   accent_color TEXT NOT NULL DEFAULT '#ff4e45',
   secondary_color TEXT NOT NULL DEFAULT '#2b1055',
   plays_count BIGINT NOT NULL DEFAULT 0,
@@ -66,7 +67,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
 CREATE TABLE IF NOT EXISTS reward_ledger (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN ('listener_ad_reward', 'creator_ad_share', 'creator_premium_share', 'redeem')),
+  kind TEXT NOT NULL CHECK (kind IN ('listener_ad_reward', 'creator_ad_share', 'creator_premium_share', 'creator_day1_play', 'creator_withdraw', 'redeem')),
   amount_fp_or_won INTEGER NOT NULL,
   description TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

@@ -36,8 +36,10 @@ import {
   apiCompleteAd,
   apiCreateTrack,
   apiFetchMe,
+  apiRecordPlay,
   apiRedeemPoints,
   apiUpdateMembership,
+  apiWithdrawCreatorEarnings,
   setAuthToken,
 } from './services/api';
 
@@ -90,6 +92,7 @@ export function App() {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const [playCountSinceAd, setPlayCountSinceAd] = useState(0);
+  const [creditedPlayTrackId, setCreditedPlayTrackId] = useState<string | null>(null);
   const [adVisible, setAdVisible] = useState(false);
   const [adSecondsLeft, setAdSecondsLeft] = useState(0);
 
@@ -134,21 +137,44 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [adVisible, adSecondsLeft]);
 
-  // Playback progress timer
+  // Playback progress timer + Day-1 30s verified play earnings
   useEffect(() => {
     if (!isPlaying) return;
     const timer = window.setInterval(() => {
       setCurrentTime((prev) => {
-        if (prev + 1 >= currentTrack.durationSec) {
+        const nextSec = prev + 1;
+        if (nextSec === 30 && creditedPlayTrackId !== currentTrack.id && !muted) {
+          setCreditedPlayTrackId(currentTrack.id);
+          void apiRecordPlay({
+            trackId: currentTrack.id,
+            listenedSec: 30,
+            isMuted: muted,
+          });
+          if (currentTrack.uploadedByUser) {
+            setUser((u) => ({
+              ...u,
+              creatorEarningsWon: u.creatorEarningsWon + 12,
+            }));
+            setTracks((list) =>
+              list.map((t) =>
+                t.id === currentTrack.id
+                  ? { ...t, earningsWon: (t.earningsWon ?? 0) + 12 }
+                  : t
+              )
+            );
+            showToast(`"${currentTrack.title}" 30초 완청! Day-1 수익 +₩12 적립`);
+          }
+        }
+        if (nextSec >= currentTrack.durationSec) {
           handleTrackEnd();
           return 0;
         }
-        return prev + 1;
+        return nextSec;
       });
     }, 1000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, currentTrack, queue, repeat, shuffle, autoplay]);
+  }, [isPlaying, currentTrack, queue, repeat, shuffle, autoplay, muted, creditedPlayTrackId]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -225,6 +251,7 @@ export function App() {
     }
     setCurrentTrack(track);
     setCurrentTime(0);
+    setCreditedPlayTrackId(null);
     setIsPlaying(true);
     setRecentlyPlayedIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 12));
     audioEngine.start(track, 0);
@@ -486,6 +513,14 @@ export function App() {
     showToast(`${redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
   };
 
+  const handleWithdrawCreator = () => {
+    if (!user.loggedIn || user.creatorEarningsWon < 10000) return;
+    const amount = user.creatorEarningsWon;
+    void apiWithdrawCreatorEarnings();
+    setUser((prev) => ({ ...prev, creatorEarningsWon: 0 }));
+    showToast(`₩${amount.toLocaleString()} 크리에이터 수익 출금 신청이 완료되었습니다!`);
+  };
+
   const handlePlayNextInQueue = (track: Track) => {
     setQueue((prev) => {
       const filtered = prev.filter((t) => t.id !== track.id);
@@ -696,6 +731,7 @@ export function App() {
               onOpenMembership={() => setMembershipModalOpen(true)}
               onTriggerAdTest={triggerAd}
               onRedeemPoints={handleRedeemPoints}
+              onWithdrawCreator={handleWithdrawCreator}
             />
           ) : (
             <LibraryView
