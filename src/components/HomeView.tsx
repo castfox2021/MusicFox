@@ -29,6 +29,7 @@ interface HomeViewProps {
   onAddToQueue: (track: Track) => void;
   onShareTrack: (track: Track) => void;
   onReportTrack?: (track: Track) => void;
+  onBlockCreator?: (artist: string) => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -55,6 +56,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onAddToQueue,
   onShareTrack,
   onReportTrack,
+  onBlockCreator,
 }) => {
   const filteredTracks =
     selectedMood === '전체'
@@ -353,6 +355,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onAddToPlaylist={onAddToPlaylist}
                       onShare={onShareTrack}
                       onReport={onReportTrack}
+                      onBlockCreator={onBlockCreator}
                     />
                   </div>
                 </div>

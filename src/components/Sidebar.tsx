@@ -24,6 +24,7 @@ interface SidebarProps {
   onCreatePlaylist: () => void;
   onPlayPlaylist: (playlist: Playlist) => void;
   onOpenUpload: () => void;
+  onOpenLegal: (kind: 'privacy' | 'terms') => void;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -45,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCreatePlaylist,
   onPlayPlaylist,
   onOpenUpload,
+  onOpenLegal,
 }) => {
   return (
     <aside
@@ -167,6 +169,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {!collapsed && (
+        <div className="px-4 py-3 border-t border-white/[0.08] flex items-center gap-3 text-[11px] text-[#777777]">
+          <button
+            type="button"
+            onClick={() => onOpenLegal('privacy')}
+            className="hover:text-white cursor-pointer"
+          >
+            개인정보처리방침
+          </button>
+          <span>•</span>
+          <button
+            type="button"
+            onClick={() => onOpenLegal('terms')}
+            className="hover:text-white cursor-pointer"
+          >
+            이용약관
+          </button>
         </div>
       )}
     </aside>

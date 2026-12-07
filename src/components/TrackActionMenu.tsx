@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MoreVertical, ListEnd, ListStart, ListPlus, Share2, Flag } from 'lucide-react';
+import { MoreVertical, ListEnd, ListStart, ListPlus, Share2, Flag, Ban } from 'lucide-react';
 import type { Track } from '../types/music';
 
 interface TrackActionMenuProps {
@@ -9,6 +9,7 @@ interface TrackActionMenuProps {
   onAddToPlaylist: (track: Track) => void;
   onShare: (track: Track) => void;
   onReport?: (track: Track) => void;
+  onBlockCreator?: (artist: string) => void;
 }
 
 export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
@@ -18,6 +19,7 @@ export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
   onAddToPlaylist,
   onShare,
   onReport,
+  onBlockCreator,
 }) => {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -104,6 +106,19 @@ export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
             >
               <Flag className="w-4 h-4" />
               <span>콘텐츠 신고하기</span>
+            </button>
+          )}
+          {onBlockCreator && (
+            <button
+              type="button"
+              onClick={() => {
+                onBlockCreator(track.artist);
+                setOpen(false);
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/10 text-[#aaaaaa] hover:text-white text-left cursor-pointer"
+            >
+              <Ban className="w-4 h-4" />
+              <span>아티스트 차단</span>
             </button>
           )}
         </div>

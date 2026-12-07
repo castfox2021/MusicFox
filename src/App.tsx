@@ -65,6 +65,7 @@ export function App() {
   const [submittedSearch, setSubmittedSearch] = useState('');
 
   const [tracks, setTracks] = useState<Track[]>(TRACKS);
+  const [blockedArtists, setBlockedArtists] = useState<Set<string>>(() => new Set());
   const [playlists, setPlaylists] = useState<Playlist[]>(INITIAL_PLAYLISTS);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set(['trk-1', 'trk-2', 'trk-4']));
   const [dislikedIds, setDislikedIds] = useState<Set<string>>(() => new Set());
@@ -692,6 +693,15 @@ export function App() {
     showToast(`"${track.title}" 신고가 접수되었습니다. 운영팀이 검토 후 조치합니다.`);
   };
 
+  const handleBlockCreator = (artistName: string) => {
+    setBlockedArtists((prev) => {
+      const next = new Set(prev);
+      next.add(artistName);
+      return next;
+    });
+    showToast(`"${artistName}" 크리에이터가 차단되었습니다. 피드에서 숨겨집니다.`);
+  };
+
   const handleDeleteAccount = () => {
     void apiDeleteAccount();
     setAuthToken(null);
@@ -706,9 +716,14 @@ export function App() {
     showToast('계정이 안전하게 삭제되었습니다.');
   };
 
+  const visibleTracks = useMemo(
+    () => tracks.filter((t) => !blockedArtists.has(t.artist)),
+    [tracks, blockedArtists]
+  );
+
   const likedTracks = useMemo(
-    () => tracks.filter((t) => likedIds.has(t.id)),
-    [tracks, likedIds]
+    () => visibleTracks.filter((t) => likedIds.has(t.id)),
+    [visibleTracks, likedIds]
   );
 
   const recentlyPlayedTracks = useMemo(
@@ -771,6 +786,10 @@ export function App() {
           onCreatePlaylist={() => setCreateModalOpen(true)}
           onPlayPlaylist={handlePlayPlaylist}
           onOpenUpload={() => setUploadModalOpen(true)}
+          onOpenLegal={(kind) => {
+            setLegalPage(kind);
+            window.history.pushState({}, '', `/${kind}`);
+          }}
         />
 
         <main className="flex-1 overflow-y-auto bg-[#030303]">
@@ -824,7 +843,7 @@ export function App() {
             <HomeView
               selectedMood={selectedMood}
               onSelectMood={setSelectedMood}
-              tracks={tracks}
+              tracks={visibleTracks}
               recentlyPlayedTracks={recentlyPlayedTracks}
               albums={ALBUMS}
               artists={ARTISTS}
@@ -851,6 +870,7 @@ export function App() {
               onAddToQueue={handleAddToQueue}
               onShareTrack={handleShareTrack}
               onReportTrack={handleReportTrack}
+              onBlockCreator={handleBlockCreator}
             />
           ) : activeTab === 'explore' ? (
             <ExploreView

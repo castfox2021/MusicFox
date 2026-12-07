@@ -12,6 +12,8 @@ class ExpandedPlayerSheet extends StatefulWidget {
   final VoidCallback onNext;
   final VoidCallback onPrev;
   final VoidCallback onTip10Fp;
+  final void Function(String artist)? onBlockCreator;
+  final String? authToken;
 
   const ExpandedPlayerSheet({
     super.key,
@@ -22,6 +24,8 @@ class ExpandedPlayerSheet extends StatefulWidget {
     required this.onNext,
     required this.onPrev,
     required this.onTip10Fp,
+    this.onBlockCreator,
+    this.authToken,
   });
 
   @override
@@ -49,18 +53,26 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
     setState(() => _comments = loaded);
   }
 
-  void _postComment() {
+  Future<void> _postComment() async {
     final text = _commentCtrl.text.trim();
     if (text.isEmpty) return;
     _commentCtrl.clear();
+
+    final posted = await _api.postComment(
+      widget.track.id,
+      text,
+      jwt: widget.authToken,
+    );
+    if (!mounted) return;
     setState(() {
       _comments = [
-        TrackComment(
-          id: 'local-${DateTime.now().millisecondsSinceEpoch}',
-          authorName: '나 (FoxCreator)',
-          body: text,
-          createdAt: '방금 전',
-        ),
+        posted ??
+            TrackComment(
+              id: 'local-${DateTime.now().millisecondsSinceEpoch}',
+              authorName: '나 (FoxCreator)',
+              body: text,
+              createdAt: '방금 전',
+            ),
         ..._comments,
       ];
     });
@@ -114,6 +126,15 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                   ),
                   Row(
                     children: [
+                      if (widget.onBlockCreator != null)
+                        IconButton(
+                          icon: const Icon(Icons.block, color: Colors.white60, size: 20),
+                          tooltip: '아티스트 차단',
+                          onPressed: () {
+                            widget.onBlockCreator!(track.artist);
+                            Navigator.pop(context);
+                          },
+                        ),
                       IconButton(
                         icon: const Icon(Icons.flag_outlined, color: Colors.white70),
                         tooltip: '콘텐츠 신고하기',

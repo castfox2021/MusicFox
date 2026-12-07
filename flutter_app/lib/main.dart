@@ -52,6 +52,9 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   bool _showAdBanner = false;
   BannerAd? _bannerAd;
   bool _isBannerLoaded = false;
+  final Set<String> _blockedArtists = {};
+  String _selectedGenre = '전체';
+  String? _authToken;
 
   UserAccount _user = const UserAccount(
     displayName: 'FoxCreator',
@@ -146,6 +149,13 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
             SnackBar(content: Text('"${_currentTrack.title}" 크리에이터에게 +10 FP 후원 완료!')),
           );
         },
+        authToken: _authToken,
+        onBlockCreator: (artist) {
+          setState(() => _blockedArtists.add(artist));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('"$artist" 아티스트가 차단되었습니다.')),
+          );
+        },
       ),
     );
   }
@@ -190,7 +200,10 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       final account = await GoogleSignIn(scopes: ['email', 'profile']).signIn();
       final auth = await account?.authentication;
       if (auth?.idToken != null) {
-        await _api.loginWithGoogle(auth!.idToken!);
+        final res = await _api.loginWithGoogle(auth!.idToken!);
+        if (res != null && mounted) {
+          setState(() => _authToken = res['token']?.toString());
+        }
       }
       if (!mounted) return;
       Navigator.pop(context);
@@ -214,10 +227,13 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         ],
       );
       if (cred.identityToken != null) {
-        await _api.loginWithApple(
+        final res = await _api.loginWithApple(
           cred.identityToken!,
           displayName: cred.givenName,
         );
+        if (res != null && mounted) {
+          setState(() => _authToken = res['token']?.toString());
+        }
       }
       if (!mounted) return;
       Navigator.pop(context);
@@ -464,7 +480,11 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       body: Column(
         children: [
           Expanded(
-            child: _tabIndex == 2 ? _buildStudioView() : _buildHomeView(),
+            child: _tabIndex == 2
+                ? _buildStudioView()
+                : _tabIndex == 1
+                    ? _buildExploreView()
+                    : _buildHomeView(),
           ),
           if (_isBannerLoaded && _bannerAd != null && _user.tier == MembershipTier.free)
             SizedBox(
@@ -523,6 +543,9 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   Widget _buildHomeView() {
+    final visible = _tracks
+        .where((t) => !_blockedArtists.contains(t.artist))
+        .toList();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -531,7 +554,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 12),
-        ..._tracks.map(
+        ...visible.map(
           (track) => Card(
             color: const Color(0xFF181818),
             margin: const EdgeInsets.only(bottom: 10),
@@ -561,6 +584,69 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
               ),
             ),
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildExploreView() {
+    const genres = ['전체', '신스팝', '시티팝', 'K-POP', '로파이', '힙합'];
+    final visible = _tracks.where((t) {
+      if (_blockedArtists.contains(t.artist)) return false;
+      if (_selectedGenre == '전체') return true;
+      return t.genre == _selectedGenre;
+    }).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          '둘러보기 • 차트 & 장르',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: genres.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, idx) {
+              final g = genres[idx];
+              final selected = g == _selectedGenre;
+              return ChoiceChip(
+                label: Text(g),
+                selected: selected,
+                onSelected: (_) => setState(() => _selectedGenre = g),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+        ...visible.asMap().entries.map(
+          (entry) {
+            final rank = entry.key + 1;
+            final track = entry.value;
+            return ListTile(
+              onTap: () => _playTrack(track),
+              leading: SizedBox(
+                width: 28,
+                child: Center(
+                  child: Text(
+                    '$rank',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFFF6B63),
+                    ),
+                  ),
+                ),
+              ),
+              title: Text(track.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('${track.artist} • ${track.genre}',
+                  style: const TextStyle(color: Colors.white60, fontSize: 12)),
+              trailing: const Icon(Icons.play_arrow),
+            );
+          },
         ),
       ],
     );

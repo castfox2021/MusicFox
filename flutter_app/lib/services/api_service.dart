@@ -185,6 +185,34 @@ class MusicFoxApiService {
     ];
   }
 
+  Future<TrackComment?> postComment(
+    String trackId,
+    String body, {
+    String? jwt,
+  }) async {
+    if (jwt == null || jwt.isEmpty) return null;
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/tracks/$trackId/comments'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({'body': body}),
+      );
+      if (res.statusCode == 201) {
+        final e = jsonDecode(res.body) as Map<String, dynamic>;
+        return TrackComment(
+          id: e['id'].toString(),
+          authorName: e['author_name'] ?? 'MusicFox User',
+          body: e['body'] ?? body,
+          createdAt: '방금 전',
+        );
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> reportContent({
     required String targetType,
     required String targetId,
