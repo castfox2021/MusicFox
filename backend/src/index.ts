@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
 import express from 'express';
 import cors from 'cors';
-import { migrateSchema, pool } from './db.js';
+import { migrateSchema, pool, USER_PUBLIC_COLUMNS } from './db.js';
 import { optionalAuth, requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import {
   verifyAppleIdToken,
@@ -20,10 +20,15 @@ import {
   createPresignedUploadUrl,
   createSignedPlaybackUrl,
   ensureLocalDirForKey,
+  getAvatarMimeType,
+  getR2Bucket,
+  getR2Client,
   isR2Enabled,
   resolveSafeLocalPath,
+  saveAvatarBuffer,
   verifyLocalStreamSignature,
 } from './storage.js';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -75,7 +80,7 @@ app.post('/api/auth/register', async (req, res) => {
     const result = await pool.query(
       `INSERT INTO users (email, password_hash, display_name)
        VALUES ($1, $2, $3)
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
       [String(email).toLowerCase().trim(), hash, String(display_name || email.split('@')[0]).trim()]
     );
     const user = result.rows[0];
@@ -99,7 +104,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
   try {
     const result = await pool.query(
-      `SELECT id, email, password_hash, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won
+      `SELECT id, email, password_hash, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won
        FROM users WHERE email = $1`,
       [String(email).toLowerCase().trim()]
     );
@@ -125,7 +130,7 @@ app.post('/api/auth/login', async (req, res) => {
 
 async function upsertSocialUser(profile: VerifiedSocialProfile) {
   const existing = await pool.query(
-    `SELECT id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won
+    `SELECT ${USER_PUBLIC_COLUMNS}
      FROM users
      WHERE (auth_provider = $1 AND provider_sub = $2) OR email = $3
      LIMIT 1`,
@@ -135,19 +140,21 @@ async function upsertSocialUser(profile: VerifiedSocialProfile) {
   if (existing.rows[0]) {
     const updated = await pool.query(
       `UPDATE users
-       SET auth_provider = $1, provider_sub = $2
-       WHERE id = $3
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
-      [profile.provider, profile.sub, existing.rows[0].id]
+       SET auth_provider = $1,
+           provider_sub = $2,
+           avatar_url = COALESCE(avatar_url, $3)
+       WHERE id = $4
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [profile.provider, profile.sub, profile.avatarUrl ?? null, existing.rows[0].id]
     );
     return updated.rows[0];
   }
 
   const inserted = await pool.query(
-    `INSERT INTO users (email, auth_provider, provider_sub, display_name)
-     VALUES ($1, $2, $3, $4)
-     RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
-    [profile.email, profile.provider, profile.sub, profile.displayName]
+    `INSERT INTO users (email, auth_provider, provider_sub, display_name, avatar_url)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${USER_PUBLIC_COLUMNS}`,
+    [profile.email, profile.provider, profile.sub, profile.displayName, profile.avatarUrl ?? null]
   );
   return inserted.rows[0];
 }
@@ -190,7 +197,7 @@ app.post('/api/auth/apple', async (req, res) => {
 app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won FROM users WHERE id = $1',
+      `SELECT ${USER_PUBLIC_COLUMNS} FROM users WHERE id = $1`,
       [req.userId]
     );
     if (!result.rows[0]) {
@@ -198,6 +205,114 @@ app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
     res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.patch('/api/me/profile', requireAuth, async (req: AuthedRequest, res) => {
+  const { display_name } = req.body ?? {};
+  const trimmedName = typeof display_name === 'string' ? display_name.trim().slice(0, 60) : '';
+  if (!trimmedName) {
+    res.status(400).json({ error: 'display_name is required' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE users SET display_name = $1 WHERE id = $2 RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [trimmedName, req.userId]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.put(
+  '/api/me/avatar',
+  requireAuth,
+  express.raw({ type: 'image/*', limit: '5mb' }),
+  async (req: AuthedRequest, res) => {
+    const contentType = String(req.headers['content-type'] ?? '');
+    const buffer = req.body;
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      res.status(400).json({ error: 'Image body is required (max 5MB)' });
+      return;
+    }
+    try {
+      const { avatarUrl } = await saveAvatarBuffer({
+        userId: req.userId!,
+        contentType,
+        buffer,
+        apiOrigin: getApiOrigin(req),
+      });
+      const result = await pool.query(
+        `UPDATE users SET avatar_url = $1 WHERE id = $2 RETURNING ${USER_PUBLIC_COLUMNS}`,
+        [avatarUrl, req.userId]
+      );
+      if (!result.rows[0]) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      res.json(result.rows[0]);
+    } catch (err) {
+      res.status(400).json({ error: String(err) });
+    }
+  }
+);
+
+app.delete('/api/me/avatar', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `UPDATE users SET avatar_url = NULL WHERE id = $1 RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [req.userId]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/avatars/:fileName', async (req, res) => {
+  const fileName = String(req.params.fileName ?? '');
+  if (!/^[a-zA-Z0-9._-]+$/.test(fileName)) {
+    res.status(400).json({ error: 'Invalid avatar filename' });
+    return;
+  }
+  const key = `avatars/${fileName}`;
+  const mimeType = getAvatarMimeType(fileName);
+  try {
+    if (isR2Enabled()) {
+      const obj = await getR2Client().send(
+        new GetObjectCommand({ Bucket: getR2Bucket(), Key: key })
+      );
+      if (!obj.Body) {
+        res.status(404).json({ error: 'Avatar not found' });
+        return;
+      }
+      res.setHeader('Content-Type', obj.ContentType ?? mimeType);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      const bytes = await obj.Body.transformToByteArray();
+      res.send(Buffer.from(bytes));
+      return;
+    }
+
+    const filePath = resolveSafeLocalPath(key);
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Avatar not found' });
+      return;
+    }
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -358,7 +473,7 @@ app.patch('/api/me/membership', requireAuth, async (req: AuthedRequest, res) => 
   }
   try {
     const result = await pool.query(
-      'UPDATE users SET membership_tier = $1 WHERE id = $2 RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won',
+      `UPDATE users SET membership_tier = $1 WHERE id = $2 RETURNING ${USER_PUBLIC_COLUMNS}`,
       [tier, req.userId]
     );
     res.json(result.rows[0]);
@@ -476,7 +591,7 @@ app.post('/api/tracks/:trackId/tip', requireAuth, async (req: AuthedRequest, res
 
     const updatedSender = await client.query(
       `UPDATE users SET fox_points = fox_points - $2 WHERE id = $1
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
       [req.userId, tipFp]
     );
 
@@ -631,7 +746,7 @@ app.post('/api/ads/complete', optionalAuth, async (req: AuthedRequest, res) => {
          SET fox_points = fox_points + 15,
              ad_views_count = ad_views_count + 1
          WHERE id = $1
-         RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+         RETURNING ${USER_PUBLIC_COLUMNS}`,
         [req.userId]
       );
       updatedUser = userRes.rows[0] ?? null;
@@ -717,7 +832,7 @@ app.post('/api/studio/redeem', requireAuth, async (req: AuthedRequest, res) => {
 
     const updated = await client.query(
       `UPDATE users SET fox_points = 0 WHERE id = $1
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
       [req.userId]
     );
     await client.query(
@@ -753,7 +868,7 @@ app.post('/api/studio/withdraw-creator', requireAuth, async (req: AuthedRequest,
 
     const updated = await client.query(
       `UPDATE users SET creator_earnings_won = 0 WHERE id = $1
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
       [req.userId]
     );
     await client.query(

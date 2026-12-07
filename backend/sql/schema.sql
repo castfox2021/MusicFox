@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   auth_provider TEXT NOT NULL DEFAULT 'email' CHECK (auth_provider IN ('email', 'google', 'apple')),
   provider_sub TEXT,
   display_name TEXT NOT NULL,
+  avatar_url TEXT,
   membership_tier TEXT NOT NULL DEFAULT 'free' CHECK (membership_tier IN ('free', 'premium')),
   fox_points INTEGER NOT NULL DEFAULT 0 CHECK (fox_points >= 0),
   ad_views_count INTEGER NOT NULL DEFAULT 0,

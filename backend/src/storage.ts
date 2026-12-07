@@ -136,3 +136,59 @@ export async function createSignedPlaybackUrl(
   const url = `${apiOrigin}/api/media/stream?key=${encodeURIComponent(key)}&exp=${exp}&sig=${sig}`;
   return { url, mode: 'local', expiresInSec: PLAYBACK_TTL_SECONDS };
 }
+
+const AVATAR_MIME_TO_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+const AVATAR_EXT_TO_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+export function getAvatarMimeType(fileName: string): string {
+  const ext = path.extname(fileName).replace('.', '').toLowerCase();
+  return AVATAR_EXT_TO_MIME[ext] ?? 'application/octet-stream';
+}
+
+export async function saveAvatarBuffer(params: {
+  userId: string;
+  contentType: string;
+  buffer: Buffer;
+  apiOrigin: string;
+}): Promise<{ fileName: string; avatarUrl: string }> {
+  const normalizedType = params.contentType.split(';')[0].trim().toLowerCase();
+  const ext = AVATAR_MIME_TO_EXT[normalizedType];
+  if (!ext) {
+    throw new Error('Unsupported image type. Use PNG, JPEG, WebP, or GIF.');
+  }
+  const fileName = `${params.userId}-${Date.now()}.${ext}`;
+  const key = `avatars/${fileName}`;
+
+  if (isR2Enabled()) {
+    const client = getR2Client();
+    await client.send(
+      new PutObjectCommand({
+        Bucket: getR2Bucket(),
+        Key: key,
+        Body: params.buffer,
+        ContentType: normalizedType,
+      })
+    );
+  } else {
+    const targetPath = ensureLocalDirForKey(key);
+    fs.writeFileSync(targetPath, params.buffer);
+  }
+
+  return {
+    fileName,
+    avatarUrl: `${params.apiOrigin}/api/avatars/${encodeURIComponent(fileName)}`,
+  };
+}

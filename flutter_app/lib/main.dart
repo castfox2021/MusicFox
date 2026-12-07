@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'models/music_models.dart';
 import 'services/admob_service.dart';
@@ -214,6 +215,75 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     });
   }
 
+  void _syncUserFromApi(Map<String, dynamic>? userMap) {
+    if (userMap == null) return;
+    setState(() {
+      _user = UserAccount(
+        displayName: userMap['display_name']?.toString() ?? _user.displayName,
+        avatarUrl: userMap['avatar_url']?.toString(),
+        tier: userMap['membership_tier'] == 'premium'
+            ? MembershipTier.premium
+            : MembershipTier.free,
+        foxPoints: (userMap['fox_points'] as num?)?.toInt() ?? _user.foxPoints,
+        adViewsCount:
+            (userMap['ad_views_count'] as num?)?.toInt() ?? _user.adViewsCount,
+        creatorEarningsWon:
+            (userMap['creator_earnings_won'] as num?)?.toInt() ??
+                _user.creatorEarningsWon,
+      );
+    });
+  }
+
+  Future<void> _pickAndUploadAvatar() async {
+    if (_authToken == null) return;
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      imageQuality: 85,
+    );
+    if (picked == null) return;
+
+    final bytes = await picked.readAsBytes();
+    final lower = picked.path.toLowerCase();
+    final contentType = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+            ? 'image/webp'
+            : lower.endsWith('.gif')
+                ? 'image/gif'
+                : 'image/jpeg';
+
+    final updated = await _api.uploadAvatar(
+      bytes: bytes,
+      contentType: contentType,
+      jwt: _authToken!,
+    );
+    if (!mounted) return;
+    if (updated != null) {
+      _syncUserFromApi(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('프로필 이미지가 변경되었습니다!')),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('프로필 이미지 업로드에 실패했습니다.')),
+      );
+    }
+  }
+
+  Future<void> _resetAvatar() async {
+    if (_authToken == null) return;
+    final updated = await _api.deleteAvatar(_authToken!);
+    if (!mounted) return;
+    if (updated != null) {
+      _syncUserFromApi(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('프로필 이미지가 초기화되었습니다.')),
+      );
+    }
+  }
+
   Future<void> _signInWithGoogle() async {
     try {
       final account = await GoogleSignIn(scopes: ['email', 'profile']).signIn();
@@ -222,6 +292,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         final res = await _api.loginWithGoogle(auth!.idToken!);
         if (res != null && mounted) {
           setState(() => _authToken = res['token']?.toString());
+          _syncUserFromApi(res['user'] as Map<String, dynamic>?);
         }
       }
       if (!mounted) return;
@@ -252,6 +323,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         );
         if (res != null && mounted) {
           setState(() => _authToken = res['token']?.toString());
+          _syncUserFromApi(res['user'] as Map<String, dynamic>?);
         }
       }
       if (!mounted) return;
@@ -276,6 +348,86 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_authToken != null) ...[
+              Row(
+                children: [
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickAndUploadAvatar();
+                    },
+                    child: CircleAvatar(
+                      radius: 28,
+                      backgroundColor: const Color(0xFFFF4E45),
+                      backgroundImage: _user.avatarUrl != null
+                          ? NetworkImage(_user.avatarUrl!)
+                          : null,
+                      child: _user.avatarUrl == null
+                          ? Text(
+                              _user.displayName.isNotEmpty
+                                  ? _user.displayName.substring(0, 1).toUpperCase()
+                                  : 'M',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 18,
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _user.displayName,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _pickAndUploadAvatar();
+                              },
+                              icon: const Icon(Icons.photo_camera, size: 16),
+                              label: const Text('프로필 이미지 변경'),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ),
+                            if (_user.avatarUrl != null)
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _resetAvatar();
+                                },
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                child: const Text(
+                                  '초기화',
+                                  style: TextStyle(color: Colors.white60),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 24, color: Colors.white12),
+            ],
             const Text(
               'MusicFox 소셜 로그인',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -485,8 +637,13 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         actions: [
           IconButton(
             onPressed: _openLoginSheet,
-            icon: const Icon(Icons.account_circle_outlined, color: Colors.white),
-            tooltip: 'Google / Apple 로그인',
+            icon: _authToken != null && _user.avatarUrl != null
+                ? CircleAvatar(
+                    radius: 13,
+                    backgroundImage: NetworkImage(_user.avatarUrl!),
+                  )
+                : const Icon(Icons.account_circle_outlined, color: Colors.white),
+            tooltip: '프로필 / 로그인',
           ),
           IconButton(
             onPressed: _openUploadSheet,

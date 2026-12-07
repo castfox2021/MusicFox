@@ -6,6 +6,7 @@ export interface VerifiedSocialProfile {
   sub: string;
   email: string;
   displayName: string;
+  avatarUrl?: string;
 }
 
 export async function verifyGoogleIdToken(
@@ -21,6 +22,7 @@ export async function verifyGoogleIdToken(
     sub?: string;
     email?: string;
     name?: string;
+    picture?: string;
     aud?: string;
   };
   const expectedAudRaw = process.env.GOOGLE_CLIENT_ID;
@@ -41,6 +43,7 @@ export async function verifyGoogleIdToken(
     sub: data.sub,
     email: data.email.toLowerCase(),
     displayName: data.name ?? data.email.split('@')[0],
+    avatarUrl: data.picture,
   };
 }
 

@@ -1,13 +1,14 @@
-import React from 'react';
-import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard, Camera, Trash2 } from 'lucide-react';
 import type { MembershipTier, UserAccount } from '../types/music';
-import { apiCreateCheckout } from '../services/api';
+import { apiCreateCheckout, apiDeleteAvatar, apiUploadAvatar, getAuthToken } from '../services/api';
 
 interface MembershipModalProps {
   isOpen: boolean;
   user: UserAccount;
   onClose: () => void;
   onSelectTier: (tier: MembershipTier) => void;
+  onAvatarUpdated?: (avatarUrl: string | null) => void;
   onDeleteAccount?: () => void;
 }
 
@@ -16,9 +17,65 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
   user,
   onClose,
   onSelectTier,
+  onAvatarUpdated,
   onDeleteAccount,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
   if (!isOpen) return null;
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAvatarError('PNG, JPG, WebP, GIF 이미지 파일만 업로드할 수 있습니다.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError('이미지는 최대 5MB까지 업로드할 수 있습니다.');
+      return;
+    }
+
+    setAvatarError(null);
+    setUploadingAvatar(true);
+    try {
+      if (getAuthToken()) {
+        const updated = await apiUploadAvatar(file);
+        if (!updated) {
+          setAvatarError('프로필 이미지 업로드에 실패했습니다.');
+          return;
+        }
+        onAvatarUpdated?.(updated.avatar_url ?? null);
+      } else {
+        const localPreview = URL.createObjectURL(file);
+        onAvatarUpdated?.(localPreview);
+      }
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarError(null);
+    setUploadingAvatar(true);
+    try {
+      if (getAuthToken()) {
+        const updated = await apiDeleteAvatar();
+        if (!updated) {
+          setAvatarError('프로필 이미지 초기화에 실패했습니다.');
+          return;
+        }
+        onAvatarUpdated?.(updated.avatar_url ?? null);
+      } else {
+        onAvatarUpdated?.(null);
+      }
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -36,6 +93,78 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {user.loggedIn && (
+          <div className="px-6 pt-5 pb-1">
+            <div className="p-4 rounded-xl bg-white/[0.04] border border-white/10 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="relative w-14 h-14 rounded-full bg-gradient-to-br from-[#ff4e45] to-[#b91d73] text-base font-bold text-white flex items-center justify-center overflow-hidden ring-2 ring-white/20 hover:ring-white/50 transition-all cursor-pointer shrink-0 group"
+                  title="프로필 이미지 변경"
+                >
+                  {user.avatarUrl ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    user.name.slice(0, 2).toUpperCase()
+                  )}
+                  <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                    <Camera className="w-5 h-5 text-white" />
+                  </span>
+                </button>
+                <div>
+                  <div className="text-sm font-bold text-white">{user.name}</div>
+                  <div className="text-xs text-[#aaaaaa] mt-0.5">
+                    {uploadingAvatar
+                      ? '이미지 업로드 중...'
+                      : '프로필 이미지를 클릭해 변경할 수 있습니다 (최대 5MB)'}
+                  </div>
+                  {avatarError && (
+                    <div className="text-xs text-[#ff6b63] mt-1">{avatarError}</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={handleAvatarFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>이미지 변경</span>
+                </button>
+                {user.avatarUrl && (
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={handleRemoveAvatar}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/15 text-xs text-[#aaaaaa] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                    title="기본 이미지로 초기화"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>초기화</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Free Logged-in Tier */}

@@ -275,6 +275,40 @@ class MusicFoxApiService {
     return null;
   }
 
+  Future<Map<String, dynamic>?> uploadAvatar({
+    required List<int> bytes,
+    required String contentType,
+    required String jwt,
+  }) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl/me/avatar'),
+        headers: {
+          'Authorization': 'Bearer $jwt',
+          'Content-Type': contentType,
+        },
+        body: bytes,
+      );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> deleteAvatar(String jwt) async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/me/avatar'),
+        headers: {'Authorization': 'Bearer $jwt'},
+      );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> deleteAccount(String? jwt) async {
     if (jwt == null || jwt.isEmpty) return;
     try {

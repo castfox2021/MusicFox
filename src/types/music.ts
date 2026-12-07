@@ -110,6 +110,7 @@ export type DetailView =
 export interface UserAccount {
   loggedIn: boolean;
   name: string;
+  avatarUrl?: string | null;
   tier: MembershipTier;
   foxPoints: number;
   adViewsCount: number;

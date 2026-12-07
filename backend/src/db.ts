@@ -11,6 +11,9 @@ export const pool = new Pool({
   connectionString,
 });
 
+export const USER_PUBLIC_COLUMNS =
+  'id, email, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won';
+
 export async function migrateSchema(): Promise<void> {
   await pool.query(`
     CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -18,6 +21,7 @@ export async function migrateSchema(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'email';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_sub TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
       ON users (auth_provider, provider_sub)

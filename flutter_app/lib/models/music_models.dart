@@ -83,6 +83,7 @@ class TrackComment {
 
 class UserAccount {
   final String displayName;
+  final String? avatarUrl;
   final MembershipTier tier;
   final int foxPoints;
   final int adViewsCount;
@@ -90,6 +91,7 @@ class UserAccount {
 
   const UserAccount({
     required this.displayName,
+    this.avatarUrl,
     required this.tier,
     required this.foxPoints,
     required this.adViewsCount,
@@ -97,13 +99,17 @@ class UserAccount {
   });
 
   UserAccount copyWith({
+    String? displayName,
+    String? avatarUrl,
+    bool clearAvatar = false,
     MembershipTier? tier,
     int? foxPoints,
     int? adViewsCount,
     int? creatorEarningsWon,
   }) {
     return UserAccount(
-      displayName: displayName,
+      displayName: displayName ?? this.displayName,
+      avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
       tier: tier ?? this.tier,
       foxPoints: foxPoints ?? this.foxPoints,
       adViewsCount: adViewsCount ?? this.adViewsCount,

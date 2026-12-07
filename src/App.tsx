@@ -124,6 +124,7 @@ export function App() {
       setUser({
         loggedIn: true,
         name: me.display_name,
+        avatarUrl: me.avatar_url ?? null,
         tier: me.membership_tier,
         foxPoints: me.fox_points,
         adViewsCount: me.ad_views_count,
@@ -998,6 +999,14 @@ export function App() {
         user={user}
         onClose={() => setMembershipModalOpen(false)}
         onSelectTier={handleSelectTier}
+        onAvatarUpdated={(avatarUrl) => {
+          setUser((prev) => ({ ...prev, avatarUrl }));
+          showToast(
+            avatarUrl
+              ? '프로필 이미지가 변경되었습니다!'
+              : '프로필 이미지가 초기화되었습니다.'
+          );
+        }}
         onDeleteAccount={handleDeleteAccount}
       />
 
@@ -1008,6 +1017,7 @@ export function App() {
           setUser({
             loggedIn: true,
             name: apiUser.display_name,
+            avatarUrl: apiUser.avatar_url ?? null,
             tier: apiUser.membership_tier,
             foxPoints: apiUser.fox_points,
             adViewsCount: apiUser.ad_views_count,

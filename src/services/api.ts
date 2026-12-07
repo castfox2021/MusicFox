@@ -44,6 +44,7 @@ export interface ApiUser {
   id: string;
   email: string;
   display_name: string;
+  avatar_url?: string | null;
   membership_tier: 'free' | 'premium';
   fox_points: number;
   ad_views_count: number;
@@ -101,6 +102,30 @@ export async function apiAppleLogin(
 export async function apiFetchMe(): Promise<ApiUser | null> {
   if (!getAuthToken()) return null;
   return apiFetch<ApiUser>('/auth/me');
+}
+
+export async function apiUploadAvatar(file: File): Promise<ApiUser | null> {
+  const token = getAuthToken();
+  if (!token) return null;
+  try {
+    const res = await fetch(`${API_BASE}/me/avatar`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': file.type || 'image/jpeg',
+      },
+      body: file,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ApiUser;
+  } catch {
+    return null;
+  }
+}
+
+export async function apiDeleteAvatar(): Promise<ApiUser | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiUser>('/me/avatar', { method: 'DELETE' });
 }
 
 export async function apiUpdateMembership(

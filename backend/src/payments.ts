@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { pool } from './db.js';
+import { pool, USER_PUBLIC_COLUMNS } from './db.js';
 
 export const PREMIUM_PRICE_WON = 9900;
 
@@ -30,7 +30,7 @@ export async function activatePremiumSubscription(params: {
       `UPDATE users
        SET membership_tier = 'premium'
        WHERE id = $1
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+       RETURNING ${USER_PUBLIC_COLUMNS}`,
       [params.userId]
     );
 

@@ -31,6 +31,8 @@ services:
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-}
+    volumes:
+      - media_data:/app/media
 
   web:
     build:
@@ -48,5 +50,6 @@ services:
 
 volumes:
   postgres_data:
+  media_data:
   caddy_data:
   caddy_config:

@@ -231,10 +231,23 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={onOpenMembership}
-          className="w-8 h-8 rounded-full bg-gradient-to-br from-[#ff4e45] to-[#b91d73] text-xs font-bold text-white flex items-center justify-center ring-1 ring-white/20 hover:ring-white/50 transition-all cursor-pointer shrink-0"
-          title={user.loggedIn ? `${user.name} (${user.tier})` : '로그인'}
+          className="w-8 h-8 rounded-full bg-gradient-to-br from-[#ff4e45] to-[#b91d73] text-xs font-bold text-white flex items-center justify-center ring-1 ring-white/20 hover:ring-white/50 transition-all cursor-pointer shrink-0 overflow-hidden"
+          title={user.loggedIn ? `${user.name} (${user.tier}) — 프로필/멤버십` : '로그인'}
         >
-          {user.loggedIn ? 'MF' : '?'}
+          {user.loggedIn ? (
+            user.avatarUrl ? (
+              <img
+                src={user.avatarUrl}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              user.name.slice(0, 2).toUpperCase()
+            )
+          ) : (
+            '?'
+          )}
         </button>
       </div>
     </header>
