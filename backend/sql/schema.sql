@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS tracks (
   audio_url TEXT,
   audio_key TEXT,
   video_key TEXT,
+  thumbnail_key TEXT,
+  thumbnail_url TEXT,
   media_type TEXT NOT NULL DEFAULT 'audio' CHECK (media_type IN ('audio', 'video', 'both')),
   monetized BOOLEAN NOT NULL DEFAULT TRUE,
   inspired_by_track_id TEXT,

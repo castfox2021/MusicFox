@@ -335,6 +335,7 @@ class MusicFoxApiService {
     String? aiPrompt,
     String? audioKey,
     String? videoKey,
+    String? thumbnailKey,
     String? jwt,
   }) async {
     if (jwt == null || jwt.isEmpty) return null;
@@ -356,6 +357,7 @@ class MusicFoxApiService {
           'ai_prompt': aiPrompt ?? '',
           if (audioKey != null) 'audio_key': audioKey,
           if (videoKey != null) 'video_key': videoKey,
+          if (thumbnailKey != null) 'thumbnail_key': thumbnailKey,
         }),
       );
       if (res.statusCode == 201) {

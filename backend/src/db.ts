@@ -37,6 +37,8 @@ export async function migrateSchema(): Promise<void> {
 
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS audio_key TEXT;
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS video_key TEXT;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS thumbnail_key TEXT;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS thumbnail_url TEXT;
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'audio';
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS monetized BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS inspired_by_track_id TEXT;

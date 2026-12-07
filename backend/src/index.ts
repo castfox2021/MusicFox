@@ -469,15 +469,24 @@ app.post('/api/reports', optionalAuth, async (req: AuthedRequest, res) => {
 // --- Media Upload & 6-hour Signed Playback ---
 app.post('/api/media/upload-url', requireAuth, async (req: AuthedRequest, res) => {
   const { fileName, contentType, mediaKind } = req.body ?? {};
-  if (!fileName || (mediaKind !== 'audio' && mediaKind !== 'video')) {
-    res.status(400).json({ error: 'fileName and mediaKind (audio|video) are required' });
+  if (
+    !fileName ||
+    (mediaKind !== 'audio' && mediaKind !== 'video' && mediaKind !== 'thumbnail')
+  ) {
+    res.status(400).json({ error: 'fileName and mediaKind (audio|video|thumbnail) are required' });
     return;
   }
   try {
     const key = buildMediaKey(mediaKind, String(fileName));
+    const defaultType =
+      mediaKind === 'video'
+        ? 'video/mp4'
+        : mediaKind === 'thumbnail'
+          ? 'image/jpeg'
+          : 'audio/mpeg';
     const result = await createPresignedUploadUrl({
       key,
-      contentType: contentType ?? (mediaKind === 'video' ? 'video/mp4' : 'audio/mpeg'),
+      contentType: contentType ?? defaultType,
       apiOrigin: getApiOrigin(req),
     });
     res.json(result);
@@ -606,10 +615,20 @@ app.patch('/api/me/membership', requireAuth, async (req: AuthedRequest, res) => 
   }
 });
 
-app.get('/api/tracks', async (_req, res) => {
+app.get('/api/tracks', async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM tracks ORDER BY created_at DESC');
-    res.json(result.rows);
+    const origin = getApiOrigin(req);
+    const rows = await Promise.all(
+      result.rows.map(async (row) => {
+        if (row.thumbnail_key) {
+          const signed = await createSignedPlaybackUrl(row.thumbnail_key, origin);
+          return { ...row, thumbnail_url: signed.url };
+        }
+        return row;
+      })
+    );
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -627,6 +646,8 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       audio_url,
       audio_key,
       video_key,
+      thumbnail_key,
+      thumbnail_url,
       inspired_by_track_id,
     } = req.body ?? {};
     if (!title || !artist || !genre) {
@@ -646,8 +667,8 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
 
     try {
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, media_type, inspired_by_track_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, media_type, inspired_by_track_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          RETURNING *`,
         [
           req.userId,
@@ -662,11 +683,21 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
           audio_url ?? null,
           audio_key ?? null,
           video_key ?? null,
+          thumbnail_key ?? null,
+          thumbnail_url ?? null,
           mediaType,
           inspired_by_track_id ?? null,
         ]
       );
-    res.status(201).json(result.rows[0]);
+      const created = result.rows[0];
+      if (created?.thumbnail_key) {
+        const signed = await createSignedPlaybackUrl(
+          created.thumbnail_key,
+          getApiOrigin(req)
+        );
+        created.thumbnail_url = signed.url;
+      }
+      res.status(201).json(created);
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }

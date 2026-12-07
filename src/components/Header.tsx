@@ -144,6 +144,7 @@ export const Header: React.FC<HeaderProps> = ({
                       accentColor={track.accentColor}
                       secondaryColor={track.secondaryColor}
                       pattern={track.artPattern}
+                      imageUrl={track.thumbnailUrl}
                       size="xs"
                     />
                     <div className="min-w-0 flex-1">

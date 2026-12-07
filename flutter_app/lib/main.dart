@@ -230,8 +230,10 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         aiPrompt: track.aiPrompt,
         audioUrl: signedAudioUrl,
         videoUrl: signedVideoUrl,
+        thumbnailUrl: track.thumbnailUrl,
         audioKey: track.audioKey,
         videoKey: track.videoKey,
+        thumbnailKey: track.thumbnailKey,
         rootMidi: track.rootMidi,
         lyrics: track.lyrics,
         accentColor: track.accentColor,
@@ -919,6 +921,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     String selectedTool = 'Suno v4';
     PlatformFile? pickedAudio;
     PlatformFile? pickedVideo;
+    XFile? pickedThumbnail;
     bool uploading = false;
 
     String guessMime(String name, String fallback) {
@@ -1040,6 +1043,32 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   ),
                 ],
               ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: uploading
+                      ? null
+                      : () async {
+                          final img = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                            maxWidth: 1280,
+                            imageQuality: 85,
+                          );
+                          if (img != null) {
+                            setSheetState(() => pickedThumbnail = img);
+                          }
+                        },
+                  icon: const Icon(Icons.image_outlined, size: 16),
+                  label: Text(
+                    pickedThumbnail != null
+                        ? '썸네일 선택됨: ${pickedThumbnail!.name}'
+                        : '직접 만든 썸네일 올리기 (선택)',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: titleCtrl,
@@ -1073,6 +1102,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                           setSheetState(() => uploading = true);
                           String? audioKey;
                           String? videoKey;
+                          String? thumbnailKey;
                           try {
                             if (_authToken != null && pickedAudio != null) {
                               final bytes = await readPickedBytes(pickedAudio!);
@@ -1098,6 +1128,16 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                                 );
                               }
                             }
+                            if (_authToken != null && pickedThumbnail != null) {
+                              final bytes = await pickedThumbnail!.readAsBytes();
+                              thumbnailKey = await _api.uploadMediaBytes(
+                                fileName: pickedThumbnail!.name,
+                                contentType: guessMime(pickedThumbnail!.name, 'image/jpeg'),
+                                mediaKind: 'thumbnail',
+                                bytes: bytes,
+                                jwt: _authToken!,
+                              );
+                            }
                           } finally {
                             if (ctx.mounted) setSheetState(() => uploading = false);
                           }
@@ -1113,6 +1153,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                             aiPrompt: createdPrompt,
                             audioKey: audioKey,
                             videoKey: videoKey,
+                            thumbnailKey: thumbnailKey,
                             jwt: _authToken,
                           );
                           final created = apiCreated ??
@@ -1134,6 +1175,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                                 videoUrl: pickedVideo?.path,
                                 audioKey: audioKey,
                                 videoKey: videoKey,
+                                thumbnailKey: thumbnailKey,
                                 accentColor: const Color(0xFFFF4E45),
                                 secondaryColor: const Color(0xFF2B1055),
                               );

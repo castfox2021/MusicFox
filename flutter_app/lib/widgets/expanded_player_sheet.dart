@@ -321,7 +321,15 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                     ),
                   ],
                 ),
-                child: const Icon(Icons.graphic_eq, size: 72, color: Colors.white),
+                clipBehavior: Clip.antiAlias,
+                child: track.thumbnailUrl != null && track.thumbnailUrl!.isNotEmpty
+                    ? Image.network(
+                        track.thumbnailUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.graphic_eq, size: 72, color: Colors.white),
+                      )
+                    : const Icon(Icons.graphic_eq, size: 72, color: Colors.white),
               ),
             const SizedBox(height: 14),
             Padding(

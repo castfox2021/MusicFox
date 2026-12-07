@@ -265,6 +265,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                 accentColor={currentTrack.accentColor}
                 secondaryColor={currentTrack.secondaryColor}
                 pattern={currentTrack.artPattern}
+                imageUrl={currentTrack.thumbnailUrl}
                 size="full"
                 rounded="lg"
               />
@@ -385,6 +386,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                             accentColor={track.accentColor}
                             secondaryColor={track.secondaryColor}
                             pattern={track.artPattern}
+                            imageUrl={track.thumbnailUrl}
                             size="xs"
                             isPlaying={active && isPlaying}
                           />
@@ -498,6 +500,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                             accentColor={track.accentColor}
                             secondaryColor={track.secondaryColor}
                             pattern={track.artPattern}
+                            imageUrl={track.thumbnailUrl}
                             size="xs"
                           />
                           <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center rounded transition-opacity">

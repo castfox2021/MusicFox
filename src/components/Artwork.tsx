@@ -5,6 +5,7 @@ interface ArtworkProps {
   accentColor: string;
   secondaryColor: string;
   pattern?: Track['artPattern'];
+  imageUrl?: string | null;
   title?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'full';
   rounded?: 'sm' | 'md' | 'lg' | 'full';
@@ -32,6 +33,7 @@ export const Artwork: React.FC<ArtworkProps> = ({
   accentColor,
   secondaryColor,
   pattern = 'fox',
+  imageUrl,
   title = '',
   size = 'md',
   rounded = 'sm',
@@ -39,6 +41,23 @@ export const Artwork: React.FC<ArtworkProps> = ({
   className = '',
 }) => {
   const uid = React.useId().replace(/:/g, '');
+
+  if (imageUrl) {
+    return (
+      <div
+        className={`relative overflow-hidden shrink-0 select-none ${SIZE_CLASSES[size]} ${ROUNDED_CLASSES[rounded]} ${className}`}
+        style={{
+          background: `linear-gradient(135deg, ${accentColor}, ${secondaryColor})`,
+        }}
+      >
+        <img
+          src={imageUrl}
+          alt={title}
+          className="w-full h-full object-cover block"
+        />
+      </div>
+    );
+  }
 
   return (
     <div

@@ -1,8 +1,66 @@
 import React, { useState } from 'react';
-import { X, Upload, Sparkles, Music, Video } from 'lucide-react';
+import { X, Upload, Sparkles, Music, Video, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import type { MoodFilter, Track } from '../types/music';
 import { MOOD_FILTERS } from '../data/catalog';
 import { uploadMediaFile } from '../services/mediaUpload';
+
+async function extractThumbnailFromVideo(file: File): Promise<File | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    video.src = url;
+
+    const cleanup = () => URL.revokeObjectURL(url);
+
+    video.onloadedmetadata = () => {
+      const targetTime = Number.isFinite(video.duration) && video.duration > 0
+        ? Math.min(1.5, video.duration * 0.25)
+        : 0.5;
+      video.currentTime = targetTime;
+    };
+
+    video.onseeked = () => {
+      try {
+        const w = video.videoWidth || 1280;
+        const h = video.videoHeight || 720;
+        const scale = Math.min(1, 1280 / w);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(w * scale);
+        canvas.height = Math.round(h * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          cleanup();
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(
+          (blob) => {
+            cleanup();
+            if (!blob) {
+              resolve(null);
+              return;
+            }
+            resolve(new File([blob], 'thumbnail.jpg', { type: 'image/jpeg' }));
+          },
+          'image/jpeg',
+          0.85
+        );
+      } catch {
+        cleanup();
+        resolve(null);
+      }
+    };
+
+    video.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+  });
+}
 
 interface UploadAiTrackModalProps {
   isOpen: boolean;
@@ -51,6 +109,10 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [videoFileName, setVideoFileName] = useState<string | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
+  const [thumbnailPreview, setThumbnailPreview] = useState<string | null>(null);
+  const [isCustomThumbnail, setIsCustomThumbnail] = useState(false);
+  const [extractingThumb, setExtractingThumb] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   if (!isOpen) return null;
@@ -65,6 +127,20 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     }
   };
 
+  const runExtractFromVideo = async (file: File) => {
+    setExtractingThumb(true);
+    try {
+      const thumb = await extractThumbnailFromVideo(file);
+      if (thumb) {
+        setThumbnailFile(thumb);
+        setThumbnailPreview(URL.createObjectURL(thumb));
+        setIsCustomThumbnail(false);
+      }
+    } finally {
+      setExtractingThumb(false);
+    }
+  };
+
   const handleVideoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -73,6 +149,17 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     if (!title) {
       setTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
+    if (!isCustomThumbnail) {
+      void runExtractFromVideo(file);
+    }
+  };
+
+  const handleThumbnailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setThumbnailFile(file);
+    setThumbnailPreview(URL.createObjectURL(file));
+    setIsCustomThumbnail(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -82,8 +169,10 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     setUploading(true);
     let audioUrl: string | undefined;
     let videoUrl: string | undefined;
+    let thumbnailUrl: string | undefined;
     let audioKey: string | null = null;
     let videoKey: string | null = null;
+    let thumbnailKey: string | null = null;
     try {
       if (audioFile) {
         const res = await uploadMediaFile(audioFile, 'audio');
@@ -94,6 +183,11 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
         const res = await uploadMediaFile(videoFile, 'video');
         videoUrl = res.previewUrl;
         videoKey = res.key;
+      }
+      if (thumbnailFile) {
+        const res = await uploadMediaFile(thumbnailFile, 'thumbnail');
+        thumbnailUrl = res.previewUrl;
+        thumbnailKey = res.key;
       }
     } finally {
       setUploading(false);
@@ -145,8 +239,10 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       inspiredByTrackId: inspiredByTrack?.id,
       audioUrl,
       videoUrl,
+      thumbnailUrl: thumbnailUrl ?? null,
       audioKey,
       videoKey,
+      thumbnailKey,
       mediaType: audioUrl && videoUrl ? 'both' : videoUrl ? 'video' : 'audio',
       uploadedByUser: true,
       earningsWon: 0,
@@ -161,6 +257,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     setAudioFile(null);
     setVideoFileName(null);
     setVideoFile(null);
+    setThumbnailFile(null);
+    setThumbnailPreview(null);
+    setIsCustomThumbnail(false);
     onClose();
   };
 
@@ -209,6 +308,66 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
           </div>
 
           {/* Audio & Music Video Upload */}
+          {/* YouTube-style Thumbnail Section */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs text-[#aaaaaa]">
+                썸네일 이미지 (MP4 자동 추출 또는 직접 만든 썸네일 업로드)
+              </label>
+              {thumbnailPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThumbnailFile(null);
+                    setThumbnailPreview(null);
+                    setIsCustomThumbnail(false);
+                  }}
+                  className="text-[11px] text-[#aaaaaa] hover:text-white underline cursor-pointer"
+                >
+                  초기화
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/10">
+              <div className="w-28 h-16 rounded-lg bg-black/50 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
+                {extractingThumb ? (
+                  <span className="text-[10px] text-[#aaaaaa]">추출 중...</span>
+                ) : thumbnailPreview ? (
+                  <img
+                    src={thumbnailPreview}
+                    alt="썸네일 미리보기"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImageIcon className="w-5 h-5 text-white/30" />
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white cursor-pointer transition-colors">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#fbbf24]" />
+                  <span>{thumbnailPreview ? '다른 썸네일 올리기' : '직접 만든 썸네일 올리기'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleThumbnailChange}
+                    className="hidden"
+                  />
+                </label>
+                {videoFile && (
+                  <button
+                    type="button"
+                    disabled={extractingThumb}
+                    onClick={() => void runExtractFromVideo(videoFile)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white/90 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-[#3ea6ff]" />
+                    <span>MP4에서 다시 추출</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[#aaaaaa] mb-1.5">
@@ -243,6 +402,66 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
                   className="hidden"
                 />
               </label>
+            </div>
+          </div>
+
+          {/* YouTube-style Thumbnail Section */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs text-[#aaaaaa]">
+                썸네일 이미지 (MP4 자동 추출 또는 직접 만든 썸네일 업로드)
+              </label>
+              {thumbnailPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThumbnailFile(null);
+                    setThumbnailPreview(null);
+                    setIsCustomThumbnail(false);
+                  }}
+                  className="text-[11px] text-[#aaaaaa] hover:text-white underline cursor-pointer"
+                >
+                  초기화
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/10">
+              <div className="w-28 h-16 rounded-lg bg-black/50 border border-white/10 overflow-hidden flex items-center justify-center shrink-0">
+                {extractingThumb ? (
+                  <span className="text-[10px] text-[#aaaaaa]">추출 중...</span>
+                ) : thumbnailPreview ? (
+                  <img
+                    src={thumbnailPreview}
+                    alt="썸네일 미리보기"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <ImageIcon className="w-5 h-5 text-white/30" />
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white cursor-pointer transition-colors">
+                  <ImageIcon className="w-3.5 h-3.5 text-[#fbbf24]" />
+                  <span>{thumbnailPreview ? '다른 썸네일 올리기' : '직접 만든 썸네일 올리기'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleThumbnailChange}
+                    className="hidden"
+                  />
+                </label>
+                {videoFile && (
+                  <button
+                    type="button"
+                    disabled={extractingThumb}
+                    onClick={() => void runExtractFromVideo(videoFile)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white/90 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-[#3ea6ff]" />
+                    <span>MP4에서 다시 추출</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

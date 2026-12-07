@@ -14,8 +14,10 @@ class Track {
   final String? aiPrompt;
   final String? audioUrl;
   final String? videoUrl;
+  final String? thumbnailUrl;
   final String? audioKey;
   final String? videoKey;
+  final String? thumbnailKey;
   final int rootMidi;
   final List<String> lyrics;
   final Color accentColor;
@@ -35,8 +37,10 @@ class Track {
     this.aiPrompt,
     this.audioUrl,
     this.videoUrl,
+    this.thumbnailUrl,
     this.audioKey,
     this.videoKey,
+    this.thumbnailKey,
     this.rootMidi = 57,
     this.lyrics = const [],
     required this.accentColor,
@@ -58,8 +62,10 @@ class Track {
       aiPrompt: json['ai_prompt'],
       audioUrl: json['audio_url'],
       videoUrl: json['video_url'],
+      thumbnailUrl: json['thumbnail_url'],
       audioKey: json['audio_key'],
       videoKey: json['video_key'],
+      thumbnailKey: json['thumbnail_key'],
       accentColor: _parseColor(json['accent_color'], const Color(0xFFFF4E45)),
       secondaryColor: _parseColor(json['secondary_color'], const Color(0xFF2B1055)),
       earningsWon: (json['earnings_won'] as num?)?.toInt() ?? 0,

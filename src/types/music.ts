@@ -58,8 +58,10 @@ export interface Track {
   inspiredByTrackId?: string;
   audioUrl?: string;
   videoUrl?: string;
+  thumbnailUrl?: string | null;
   audioKey?: string | null;
   videoKey?: string | null;
+  thumbnailKey?: string | null;
   mediaType?: 'audio' | 'video' | 'both';
   uploadedByUser?: boolean;
   earningsWon?: number;

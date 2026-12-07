@@ -182,8 +182,10 @@ export function App() {
         aiTool: r.ai_tool,
         aiPrompt: r.ai_prompt,
         audioUrl: r.audio_url,
+        thumbnailUrl: r.thumbnail_url ?? null,
         audioKey: r.audio_key ?? null,
         videoKey: r.video_key ?? null,
+        thumbnailKey: r.thumbnail_key ?? null,
         mediaType: r.media_type ?? 'audio',
         uploadedByUser: Boolean(r.audio_key || r.video_key),
         earningsWon: Number(r.earnings_won ?? 0),
@@ -599,6 +601,7 @@ export function App() {
       ai_prompt: newTrack.aiPrompt,
       audio_key: newTrack.audioKey,
       video_key: newTrack.videoKey,
+      thumbnail_key: newTrack.thumbnailKey,
       inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
     });
     setTracks((prev) => [newTrack, ...prev]);

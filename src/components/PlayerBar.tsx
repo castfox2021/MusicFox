@@ -155,6 +155,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             accentColor={track.accentColor}
             secondaryColor={track.secondaryColor}
             pattern={track.artPattern}
+            imageUrl={track.thumbnailUrl}
             size="xs"
           />
         </button>

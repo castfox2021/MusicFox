@@ -46,7 +46,10 @@ export function getR2Bucket(): string {
   return process.env.R2_BUCKET ?? 'musicfox-media';
 }
 
-export function buildMediaKey(kind: 'audio' | 'video', fileName: string): string {
+export function buildMediaKey(
+  kind: 'audio' | 'video' | 'thumbnail',
+  fileName: string
+): string {
   const safeBase = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const id = crypto.randomUUID();
   return `tracks/${kind}/${id}-${safeBase}`;

@@ -181,6 +181,7 @@ export async function apiCreateTrack(params: {
   ai_prompt?: string;
   audio_key?: string | null;
   video_key?: string | null;
+  thumbnail_key?: string | null;
   inspired_by_track_id?: string | null;
 }): Promise<Record<string, unknown> | null> {
   return apiFetch<Record<string, unknown>>('/tracks', {
@@ -212,6 +213,8 @@ export interface ApiTrackRow {
   audio_url?: string;
   audio_key?: string;
   video_key?: string;
+  thumbnail_key?: string;
+  thumbnail_url?: string;
   media_type?: 'audio' | 'video' | 'both';
   accent_color?: string;
   secondary_color?: string;

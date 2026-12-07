@@ -11,7 +11,7 @@ export interface UploadedMediaResult {
 
 export async function uploadMediaFile(
   file: File,
-  mediaKind: 'audio' | 'video'
+  mediaKind: 'audio' | 'video' | 'thumbnail'
 ): Promise<UploadedMediaResult> {
   const blobUrl = URL.createObjectURL(file);
 
@@ -24,12 +24,19 @@ export async function uploadMediaFile(
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    const defaultType =
+      mediaKind === 'video'
+        ? 'video/mp4'
+        : mediaKind === 'thumbnail'
+          ? 'image/jpeg'
+          : 'audio/mpeg';
+
     const presignRes = await fetch(`${API_BASE}/media/upload-url`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         fileName: file.name,
-        contentType: file.type || (mediaKind === 'video' ? 'video/mp4' : 'audio/mpeg'),
+        contentType: file.type || defaultType,
         mediaKind,
       }),
     });

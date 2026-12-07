@@ -138,6 +138,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         accentColor={track.accentColor}
                         secondaryColor={track.secondaryColor}
                         pattern={track.artPattern}
+                        imageUrl={track.thumbnailUrl}
                         size="md"
                         isPlaying={active && isPlaying}
                       />
@@ -224,6 +225,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       accentColor={track.accentColor}
                       secondaryColor={track.secondaryColor}
                       pattern={track.artPattern}
+                      imageUrl={track.thumbnailUrl}
                       size="full"
                       rounded="lg"
                       isPlaying={active && isPlaying}
@@ -292,6 +294,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       accentColor={track.accentColor}
                       secondaryColor={track.secondaryColor}
                       pattern={track.artPattern}
+                      imageUrl={track.thumbnailUrl}
                       size="sm"
                       isPlaying={active && isPlaying}
                     />
