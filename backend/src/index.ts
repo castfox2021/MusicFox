@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
 import express from 'express';
 import cors from 'cors';
-import { pool } from './db.js';
+import { migrateSchema, pool } from './db.js';
 import { optionalAuth, requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import {
   verifyAppleIdToken,
@@ -803,8 +803,32 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
   }
 });
 
-app.listen(port, () => {
-  console.log(
-    `MusicFox PostgreSQL API listening on http://localhost:${port} (storage: ${isR2Enabled() ? 'Cloudflare R2' : 'Local Disk'})`
-  );
+app.get('/api/stats', async (_req, res) => {
+  try {
+    const [tracksRes, usersRes, adsRes] = await Promise.all([
+      pool.query('SELECT COUNT(*)::int AS total_tracks, COALESCE(SUM(plays_count),0)::bigint AS total_plays, COALESCE(SUM(earnings_won),0)::bigint AS total_creator_won FROM tracks'),
+      pool.query('SELECT COUNT(*)::int AS total_users, COALESCE(SUM(fox_points),0)::bigint AS total_fp FROM users'),
+      pool.query('SELECT COUNT(*)::int AS total_ads FROM ad_events'),
+    ]);
+    res.json({
+      tracks: tracksRes.rows[0],
+      users: usersRes.rows[0],
+      ads: adsRes.rows[0],
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
 });
+
+migrateSchema()
+  .then(() => {
+    app.listen(port, () => {
+      console.log(
+        `MusicFox PostgreSQL API listening on http://localhost:${port} (storage: ${isR2Enabled() ? 'Cloudflare R2' : 'Local Disk'})`
+      );
+    });
+  })
+  .catch((err) => {
+    console.error('Failed to migrate PostgreSQL schema:', err);
+    process.exit(1);
+  });

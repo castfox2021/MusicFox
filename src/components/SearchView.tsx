@@ -1,5 +1,5 @@
-import React from 'react';
-import { Play, ArrowLeft } from 'lucide-react';
+import React, { useState } from 'react';
+import { Play, ArrowLeft, Sparkles } from 'lucide-react';
 import type { Album, Artist, DetailView, Playlist, Track } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
@@ -15,6 +15,8 @@ interface SearchViewProps {
   onClearSearch: () => void;
 }
 
+type SearchFilter = '전체' | '노래' | '뮤직비디오' | 'AI 프롬프트' | '아티스트';
+
 export const SearchView: React.FC<SearchViewProps> = ({
   query,
   tracks,
@@ -25,14 +27,21 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onOpenDetail,
   onClearSearch,
 }) => {
+  const [filter, setFilter] = useState<SearchFilter>('전체');
   const q = query.trim().toLowerCase();
   const matchedTracks = tracks.filter(
     (t) =>
       t.title.toLowerCase().includes(q) ||
       t.artist.toLowerCase().includes(q) ||
       t.album.toLowerCase().includes(q) ||
-      t.genre.toLowerCase().includes(q)
+      t.genre.toLowerCase().includes(q) ||
+      (t.aiPrompt && t.aiPrompt.toLowerCase().includes(q)) ||
+      (t.aiTool && t.aiTool.toLowerCase().includes(q))
   );
+  const matchedVideoTracks = matchedTracks.filter(
+    (t) => t.mediaType === 'video' || t.mediaType === 'both' || Boolean(t.videoUrl)
+  );
+  const matchedPromptTracks = matchedTracks.filter((t) => Boolean(t.aiPrompt));
   const matchedAlbums = albums.filter(
     (a) => a.title.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
   );
@@ -59,6 +68,26 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>홈으로 돌아가기</span>
         </button>
+      </div>
+
+      {/* Filter Chips */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+        {(['전체', '노래', '뮤직비디오', 'AI 프롬프트', '아티스트'] as SearchFilter[]).map(
+          (tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setFilter(tab)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                filter === tab
+                  ? 'bg-white text-black border-white'
+                  : 'bg-white/[0.10] text-white border-white/[0.08] hover:bg-white/[0.18]'
+              }`}
+            >
+              {tab}
+            </button>
+          )
+        )}
       </div>
 
       {matchedTracks.length === 0 &&
@@ -100,11 +129,31 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </section>
           )}
 
-          {matchedTracks.length > 0 && (
+          {(filter === '전체' || filter === '노래' || filter === '뮤직비디오' || filter === 'AI 프롬프트') &&
+            (filter === '뮤직비디오'
+              ? matchedVideoTracks
+              : filter === 'AI 프롬프트'
+                ? matchedPromptTracks
+                : matchedTracks
+            ).length > 0 && (
             <section>
-              <h2 className="text-lg font-bold text-white mb-3">노래</h2>
+              <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
+                {filter === 'AI 프롬프트' && <Sparkles className="w-4 h-4 text-[#fbbf24]" />}
+                <span>
+                  {filter === '뮤직비디오'
+                    ? '뮤직비디오'
+                    : filter === 'AI 프롬프트'
+                      ? 'AI 프롬프트 일치 트랙'
+                      : '노래'}
+                </span>
+              </h2>
               <div className="space-y-1">
-                {matchedTracks.map((track) => (
+                {(filter === '뮤직비디오'
+                  ? matchedVideoTracks
+                  : filter === 'AI 프롬프트'
+                    ? matchedPromptTracks
+                    : matchedTracks
+                ).map((track) => (
                   <button
                     key={track.id}
                     type="button"
@@ -121,6 +170,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
                       <div className="text-sm font-medium text-white truncate">{track.title}</div>
                       <div className="text-xs text-[#aaaaaa] truncate">
                         {track.artist} • {track.album}
+                        {track.aiPrompt ? ` • "${track.aiPrompt}"` : ''}
                       </div>
                     </div>
                     <span className="text-xs text-[#aaaaaa] tabular-nums">
@@ -132,7 +182,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
             </section>
           )}
 
-          {matchedArtists.length > 0 && (
+          {(filter === '전체' || filter === '아티스트') && matchedArtists.length > 0 && (
             <section>
               <h2 className="text-lg font-bold text-white mb-3">아티스트</h2>
               <div className="flex flex-wrap gap-5">

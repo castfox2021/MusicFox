@@ -10,3 +10,66 @@ const connectionString =
 export const pool = new Pool({
   connectionString,
 });
+
+export async function migrateSchema(): Promise<void> {
+  await pool.query(`
+    CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'email';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_sub TEXT;
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
+      ON users (auth_provider, provider_sub)
+      WHERE provider_sub IS NOT NULL;
+
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS audio_key TEXT;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS video_key TEXT;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'audio';
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS monetized BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS inspired_by_track_id TEXT;
+
+    CREATE TABLE IF NOT EXISTS comments (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      track_id TEXT NOT NULL,
+      user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+      author_name TEXT NOT NULL,
+      body TEXT NOT NULL,
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS play_events (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+      track_id TEXT NOT NULL,
+      listened_sec INTEGER NOT NULL DEFAULT 0,
+      is_muted BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS subscriptions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL CHECK (provider IN ('stripe', 'toss', 'apple_iap', 'google_play')),
+      external_sub_id TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'canceled', 'expired')),
+      plan_amount_won INTEGER NOT NULL DEFAULT 9900,
+      current_period_end TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    ALTER TABLE reward_ledger DROP CONSTRAINT IF EXISTS reward_ledger_kind_check;
+    ALTER TABLE reward_ledger ADD CONSTRAINT reward_ledger_kind_check
+      CHECK (kind IN (
+        'listener_ad_reward',
+        'creator_ad_share',
+        'creator_premium_share',
+        'creator_day1_play',
+        'creator_prompt_royalty',
+        'creator_tip',
+        'creator_withdraw',
+        'redeem'
+      ));
+  `);
+}
