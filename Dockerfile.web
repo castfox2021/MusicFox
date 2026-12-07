@@ -5,6 +5,8 @@ RUN npm ci
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
+ENV VITE_APP_DOMAIN=musicfox.live
+ENV VITE_API_BASE_URL=/api
 RUN npm run build
 
 FROM caddy:2-alpine

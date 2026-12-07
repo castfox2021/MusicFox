@@ -36,6 +36,8 @@ import {
   apiCompleteAd,
   apiCreateTrack,
   apiFetchMe,
+  apiFetchTracks,
+  apiGetPlaybackUrls,
   apiRecordPlay,
   apiRedeemPoints,
   apiTipTrack,
@@ -105,7 +107,7 @@ export function App() {
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Restore authenticated user session from backend if JWT exists
+  // Restore authenticated user session & load live PostgreSQL tracks
   useEffect(() => {
     void apiFetchMe().then((me) => {
       if (!me) return;
@@ -116,6 +118,55 @@ export function App() {
         foxPoints: me.fox_points,
         adViewsCount: me.ad_views_count,
         creatorEarningsWon: me.creator_earnings_won,
+      });
+    });
+
+    void apiFetchTracks().then((rows) => {
+      if (!rows || rows.length === 0) return;
+      const mapped: Track[] = rows.map((r) => ({
+        id: String(r.id),
+        title: r.title,
+        artist: r.artist,
+        artistId: 'art-fox-noir',
+        album: r.album || 'AI Creator Single',
+        albumId: 'alb-1',
+        year: 2026,
+        durationSec: Number(r.duration_sec) || 195,
+        plays: `재생 ${Number(r.plays_count ?? 0).toLocaleString()}회`,
+        genre: r.genre || '신스팝',
+        moods: (r.moods?.length ? r.moods : ['휴식']) as MoodFilter[],
+        accentColor: r.accent_color || '#ff4e45',
+        secondaryColor: r.secondary_color || '#2b1055',
+        artPattern: 'fox',
+        audio: {
+          bpm: 104,
+          rootMidi: 57,
+          scale: 'minor',
+          chords: [
+            [57, 60, 64, 67],
+            [53, 57, 60, 64],
+            [55, 59, 62, 67],
+            [52, 55, 59, 64],
+          ],
+          synthType: 'chill',
+        },
+        lyrics: [r.ai_prompt || 'AI 크리에이터가 업로드한 오리지널 트랙입니다.'],
+        isAiGenerated: r.is_ai_generated,
+        aiTool: r.ai_tool,
+        aiPrompt: r.ai_prompt,
+        audioUrl: r.audio_url,
+        audioKey: r.audio_key ?? null,
+        videoKey: r.video_key ?? null,
+        mediaType: r.media_type ?? 'audio',
+        uploadedByUser: Boolean(r.audio_key || r.video_key),
+        earningsWon: Number(r.earnings_won ?? 0),
+        adImpressions: Number(r.ad_impressions ?? 0),
+      }));
+
+      setTracks((prev) => {
+        const existingTitles = new Set(prev.map((t) => t.title));
+        const newFromDb = mapped.filter((m) => !existingTitles.has(m.title));
+        return [...newFromDb, ...prev];
       });
     });
   }, []);
@@ -257,6 +308,22 @@ export function App() {
     setIsPlaying(true);
     setRecentlyPlayedIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 12));
     audioEngine.start(track, 0);
+
+    // Fetch 6-hour signed playback URL from backend/R2 when track has stored media keys
+    if (track.audioKey || track.videoKey) {
+      void apiGetPlaybackUrls(track.id).then((urls) => {
+        if (!urls) return;
+        const updatedTrack: Track = {
+          ...track,
+          audioUrl: urls.audioUrl ?? track.audioUrl,
+          videoUrl: urls.videoUrl ?? track.videoUrl,
+        };
+        setCurrentTrack(updatedTrack);
+        if (urls.audioUrl && urls.audioUrl !== track.audioUrl) {
+          audioEngine.start(updatedTrack, 0);
+        }
+      });
+    }
 
     if (user.tier !== 'premium') {
       const nextCount = playCountSinceAd + 1;

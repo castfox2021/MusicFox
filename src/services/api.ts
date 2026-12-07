@@ -156,6 +156,32 @@ export async function apiGetPlaybackUrls(trackId: string): Promise<{
   return apiFetch(`/media/play-url/${encodeURIComponent(trackId)}`);
 }
 
+export interface ApiTrackRow {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  moods: string[];
+  duration_sec: number;
+  is_ai_generated: boolean;
+  ai_tool?: string;
+  ai_prompt?: string;
+  audio_url?: string;
+  audio_key?: string;
+  video_key?: string;
+  media_type?: 'audio' | 'video' | 'both';
+  accent_color?: string;
+  secondary_color?: string;
+  plays_count?: number;
+  ad_impressions?: number;
+  earnings_won?: number;
+}
+
+export async function apiFetchTracks(): Promise<ApiTrackRow[] | null> {
+  return apiFetch<ApiTrackRow[]>('/tracks');
+}
+
 export interface ApiComment {
   id: string;
   track_id: string;

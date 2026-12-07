@@ -4,11 +4,11 @@ import 'package:http/http.dart' as http;
 import '../models/music_models.dart';
 
 class MusicFoxApiService {
-  // Production domain: https://api.musicfox.live/api
+  // Production domain: https://musicfox.live/api
   // Override for local dev: --dart-define=MUSICFOX_API_URL=http://localhost:4000/api
   static const String baseUrl = String.fromEnvironment(
     'MUSICFOX_API_URL',
-    defaultValue: 'https://api.musicfox.live/api',
+    defaultValue: 'https://musicfox.live/api',
   );
 
   static final List<Track> fallbackTracks = [
