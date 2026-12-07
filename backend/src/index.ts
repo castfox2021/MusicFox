@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express from 'express';
 import cors from 'cors';
@@ -93,29 +94,32 @@ app.get('/api/config/ads', async (_req, res) => {
   res.json(config);
 });
 
-function requireAdminOrAuth(
-  req: AuthedRequest,
+function requireAdmin(
+  req: express.Request,
   res: express.Response,
   next: express.NextFunction
 ) {
   const adminKey = process.env.ADMIN_KEY;
-  if (adminKey && req.headers['x-admin-key'] === adminKey) {
-    next();
+  if (!adminKey) {
+    res.status(503).json({ error: 'ADMIN_KEY is not configured on the server' });
     return;
   }
-  if (adminKey && req.headers['x-admin-key']) {
-    res.status(403).json({ error: 'Invalid admin key' });
+  const provided = String(req.headers['x-admin-key'] ?? '');
+  const a = Buffer.from(adminKey, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    res.status(403).json({ error: 'Forbidden: invalid admin key' });
     return;
   }
-  requireAuth(req, res, next);
+  next();
 }
 
-app.get('/api/admin/ads', requireAdminOrAuth, async (_req, res) => {
+app.get('/api/admin/ads', requireAdmin, async (_req, res) => {
   const config = await getAdConfig();
   res.json(config);
 });
 
-app.put('/api/admin/ads', requireAdminOrAuth, async (req, res) => {
+app.put('/api/admin/ads', requireAdmin, async (req, res) => {
   const current = await getAdConfig();
   const body = req.body ?? {};
   const mode = body.interstitial_mode;
@@ -215,16 +219,18 @@ app.post('/api/auth/login', async (req, res) => {
       [String(email).toLowerCase().trim()]
     );
     const row = result.rows[0];
-    if (!row) {
-      res.status(401).json({ error: 'Invalid credentials' });
+    if (!row || !row.password_hash) {
+      res.status(401).json({
+        error: !row
+          ? 'Invalid credentials'
+          : 'This account uses social login (Google/Apple). Please sign in with your social provider.',
+      });
       return;
     }
-    if (row.password_hash) {
-      const ok = await bcrypt.compare(String(password), row.password_hash);
-      if (!ok) {
-        res.status(401).json({ error: 'Invalid credentials' });
-        return;
-      }
+    const ok = await bcrypt.compare(String(password), row.password_hash);
+    if (!ok) {
+      res.status(401).json({ error: 'Invalid credentials' });
+      return;
     }
     const { password_hash: _ignored, ...user } = row;
     const token = signAuthToken({ userId: user.id, email: user.email });
@@ -497,11 +503,13 @@ app.post('/api/media/upload-url', requireAuth, async (req: AuthedRequest, res) =
 
 app.put(
   '/api/media/local-upload',
-  express.raw({ type: '*/*', limit: '600mb' }),
+  express.raw({ type: '*/*', limit: '250mb' }),
   (req, res) => {
     const key = String(req.query.key ?? '');
-    if (!key) {
-      res.status(400).json({ error: 'key query parameter is required' });
+    const exp = Number(req.query.exp ?? 0);
+    const sig = String(req.query.sig ?? '');
+    if (!key || !key.startsWith('tracks/') || !verifyLocalStreamSignature(key, exp, sig)) {
+      res.status(403).json({ error: 'Invalid or expired upload signature' });
       return;
     }
     try {
@@ -796,10 +804,14 @@ app.post('/api/tracks/:trackId/tip', requireAuth, async (req: AuthedRequest, res
   }
 });
 
-app.post('/api/tracks/:trackId/play', async (req, res) => {
-  const listenedSec = Number(req.body?.listened_sec ?? 0);
+const recentPlayCredits = new Map<string, number>();
+
+app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, res) => {
+  const rawListened = Number(req.body?.listened_sec ?? 0);
+  const listenedSec = Number.isFinite(rawListened) ? Math.max(0, Math.min(3600, rawListened)) : 0;
   const isMuted = Boolean(req.body?.is_muted ?? false);
-  const userId = req.body?.user_id ?? null;
+  const userId = req.userId ?? null;
+  const actorKey = `${userId ?? req.ip}:${req.params.trackId}`;
   const DAY1_PLAY_REWARD_WON = 12;
 
   const client = await pool.connect();
@@ -812,7 +824,12 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
     );
 
     let creatorCreditedWon = 0;
-    if (listenedSec >= 30 && !isMuted) {
+    const now = Date.now();
+    const lastCreditedAt = recentPlayCredits.get(actorKey) ?? 0;
+    const withinCooldown = now - lastCreditedAt < 3 * 60 * 1000;
+
+    if (userId && listenedSec >= 30 && !isMuted && !withinCooldown) {
+      recentPlayCredits.set(actorKey, now);
       const trkRes = await client.query(
         `UPDATE tracks
          SET plays_count = plays_count + 1,
@@ -872,7 +889,7 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
   }
 });
 
-app.post('/api/ads/complete', optionalAuth, async (req: AuthedRequest, res) => {
+app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
   const { track_id, is_muted, watched_sec, ad_type } = req.body ?? {};
   const isLoggedIn = Boolean(req.userId);
 
@@ -1112,12 +1129,47 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
   }
 
   try {
-    const user = await activatePremiumSubscription({
-      userId: req.userId!,
-      provider: platform === 'ios' ? 'apple_iap' : 'google_play',
-      externalSubId: `${platform}_${String(receiptToken).slice(0, 48)}`,
+    if (platform === 'ios') {
+      const secret = process.env.APPLE_IAP_SHARED_SECRET;
+      if (!secret) {
+        res.status(501).json({
+          error: 'Apple IAP verification is not configured (APPLE_IAP_SHARED_SECRET)',
+        });
+        return;
+      }
+      const verifyApple = async (url: string) => {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            'receipt-data': String(receiptToken),
+            password: secret,
+            'exclude-old-transactions': true,
+          }),
+        });
+        return (await resp.json()) as { status?: number; latest_receipt_info?: Array<{ transaction_id?: string }> };
+      };
+      let data = await verifyApple('https://buy.itunes.apple.com/verifyReceipt');
+      if (data.status === 21007) {
+        data = await verifyApple('https://sandbox.itunes.apple.com/verifyReceipt');
+      }
+      if (data.status !== 0) {
+        res.status(402).json({ error: `Invalid Apple receipt (status: ${data.status})` });
+        return;
+      }
+      const txId = data.latest_receipt_info?.[0]?.transaction_id ?? crypto.createHash('sha256').update(String(receiptToken)).digest('hex').slice(0, 32);
+      const user = await activatePremiumSubscription({
+        userId: req.userId!,
+        provider: 'apple_iap',
+        externalSubId: `ios_${txId}`,
+      });
+      res.json({ ok: true, user });
+      return;
+    }
+
+    res.status(501).json({
+      error: 'Google Play IAP server verification is not configured yet',
     });
-    res.json({ ok: true, user });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }

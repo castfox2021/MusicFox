@@ -16,6 +16,26 @@ class MusicFoxAudioEngine {
   private muted = false;
   private noiseBuffer: AudioBuffer | null = null;
   private htmlAudio: HTMLAudioElement | null = null;
+  private onTimeUpdateCb?: (sec: number) => void;
+  private onDurationChangeCb?: (sec: number) => void;
+  private onEndedCb?: () => void;
+  private onErrorCb?: () => void;
+
+  public setCallbacks(cbs: {
+    onTimeUpdate?: (sec: number) => void;
+    onDurationChange?: (sec: number) => void;
+    onEnded?: () => void;
+    onError?: () => void;
+  }) {
+    this.onTimeUpdateCb = cbs.onTimeUpdate;
+    this.onDurationChangeCb = cbs.onDurationChange;
+    this.onEndedCb = cbs.onEnded;
+    this.onErrorCb = cbs.onError;
+  }
+
+  public hasHtmlAudio(): boolean {
+    return this.htmlAudio !== null;
+  }
 
   private ensureContext() {
     if (!this.ctx) {
@@ -76,9 +96,41 @@ class MusicFoxAudioEngine {
 
     const mediaSrc = track.audioUrl || track.videoUrl;
     if (mediaSrc) {
-      this.htmlAudio = new Audio(mediaSrc);
-      this.htmlAudio.volume = this.muted ? 0 : this.volume;
-      void this.htmlAudio.play();
+      const audio = new Audio(mediaSrc);
+      audio.volume = this.muted ? 0 : this.volume;
+      audio.addEventListener('timeupdate', () => {
+        if (this.htmlAudio === audio) {
+          this.onTimeUpdateCb?.(Math.floor(audio.currentTime));
+        }
+      });
+      audio.addEventListener('durationchange', () => {
+        if (
+          this.htmlAudio === audio &&
+          Number.isFinite(audio.duration) &&
+          audio.duration > 0
+        ) {
+          this.onDurationChangeCb?.(Math.round(audio.duration));
+        }
+      });
+      audio.addEventListener('ended', () => {
+        if (this.htmlAudio === audio) {
+          this.isPlaying = false;
+          this.onEndedCb?.();
+        }
+      });
+      audio.addEventListener('error', () => {
+        if (this.htmlAudio === audio) {
+          this.isPlaying = false;
+          this.onErrorCb?.();
+        }
+      });
+      this.htmlAudio = audio;
+      void audio.play().catch(() => {
+        if (this.htmlAudio === audio) {
+          this.isPlaying = false;
+          this.onErrorCb?.();
+        }
+      });
       return;
     }
 
@@ -97,7 +149,7 @@ class MusicFoxAudioEngine {
 
   public resume(track: Track) {
     if (!this.isPlaying) {
-      if (track.audioUrl && this.htmlAudio) {
+      if ((track.audioUrl || track.videoUrl) && this.htmlAudio) {
         this.isPlaying = true;
         void this.htmlAudio.play();
       } else {

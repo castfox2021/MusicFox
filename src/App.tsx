@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALBUMS,
   ARTISTS,
@@ -126,6 +126,9 @@ export function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const playRequestIdRef = useRef(0);
+  const currentUserIdRef = useRef<string | undefined>(undefined);
+  currentUserIdRef.current = user.id;
 
   // Restore authenticated user session & load live PostgreSQL tracks
   useEffect(() => {
@@ -135,7 +138,9 @@ export function App() {
 
     void apiFetchMe().then((me) => {
       if (!me) return;
+      currentUserIdRef.current = me.id;
       setUser({
+        id: me.id,
         loggedIn: true,
         name: me.display_name,
         avatarUrl: me.avatar_url ?? null,
@@ -146,6 +151,11 @@ export function App() {
         createdAt: me.created_at,
         trialEndsAt: me.trial_ends_at ?? null,
       });
+      setTracks((prev) =>
+        prev.map((t) =>
+          t.creatorUserId ? { ...t, uploadedByUser: t.creatorUserId === me.id } : t
+        )
+      );
     });
 
     void apiFetchTracks().then((rows) => {
@@ -187,7 +197,12 @@ export function App() {
         videoKey: r.video_key ?? null,
         thumbnailKey: r.thumbnail_key ?? null,
         mediaType: r.media_type ?? 'audio',
-        uploadedByUser: Boolean(r.audio_key || r.video_key),
+        creatorUserId: r.creator_user_id ?? null,
+        uploadedByUser: Boolean(
+          currentUserIdRef.current &&
+            r.creator_user_id &&
+            r.creator_user_id === currentUserIdRef.current
+        ),
         earningsWon: Number(r.earnings_won ?? 0),
         adImpressions: Number(r.ad_impressions ?? 0),
       }));
@@ -219,34 +234,62 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [adVisible, adSecondsLeft]);
 
-  // Playback progress timer + Day-1 30s verified play earnings
+  const maybeCredit30sPlay = (sec: number) => {
+    if (sec >= 30 && creditedPlayTrackId !== currentTrack.id && !muted) {
+      setCreditedPlayTrackId(currentTrack.id);
+      void apiRecordPlay({
+        trackId: currentTrack.id,
+        listenedSec: sec,
+        isMuted: muted,
+      });
+      if (currentTrack.uploadedByUser) {
+        setUser((u) => ({
+          ...u,
+          creatorEarningsWon: u.creatorEarningsWon + 12,
+        }));
+        setTracks((list) =>
+          list.map((t) =>
+            t.id === currentTrack.id
+              ? { ...t, earningsWon: (t.earningsWon ?? 0) + 12 }
+              : t
+          )
+        );
+        showToast(`"${currentTrack.title}" 30초 완청! Day-1 수익 +₩12 적립`);
+      }
+    }
+  };
+
+  useEffect(() => {
+    audioEngine.setCallbacks({
+      onTimeUpdate: (sec) => {
+        setCurrentTime(sec);
+        maybeCredit30sPlay(sec);
+      },
+      onDurationChange: (dur) => {
+        setCurrentTrack((prev) =>
+          prev.durationSec === dur ? prev : { ...prev, durationSec: dur }
+        );
+      },
+      onEnded: () => {
+        setCurrentTime(0);
+        handleTrackEnd();
+      },
+      onError: () => {
+        setIsPlaying(false);
+        showToast('음원을 재생할 수 없습니다. 파일 형식을 확인해 주세요.');
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack, queue, repeat, shuffle, autoplay, muted, creditedPlayTrackId]);
+
+  // Playback progress timer (fallback for procedural WebAudio tracks without HTMLAudio)
   useEffect(() => {
     if (!isPlaying) return;
     const timer = window.setInterval(() => {
+      if (audioEngine.hasHtmlAudio()) return;
       setCurrentTime((prev) => {
         const nextSec = prev + 1;
-        if (nextSec === 30 && creditedPlayTrackId !== currentTrack.id && !muted) {
-          setCreditedPlayTrackId(currentTrack.id);
-          void apiRecordPlay({
-            trackId: currentTrack.id,
-            listenedSec: 30,
-            isMuted: muted,
-          });
-          if (currentTrack.uploadedByUser) {
-            setUser((u) => ({
-              ...u,
-              creatorEarningsWon: u.creatorEarningsWon + 12,
-            }));
-            setTracks((list) =>
-              list.map((t) =>
-                t.id === currentTrack.id
-                  ? { ...t, earningsWon: (t.earningsWon ?? 0) + 12 }
-                  : t
-              )
-            );
-            showToast(`"${currentTrack.title}" 30초 완청! Day-1 수익 +₩12 적립`);
-          }
-        }
+        maybeCredit30sPlay(nextSec);
         if (nextSec >= currentTrack.durationSec) {
           handleTrackEnd();
           return 0;
@@ -345,6 +388,7 @@ export function App() {
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
+    const reqId = ++playRequestIdRef.current;
     if (newQueue && newQueue.length > 0) {
       setQueue(newQueue);
     }
@@ -358,14 +402,17 @@ export function App() {
     // Fetch 6-hour signed playback URL from backend/R2 when track has stored media keys
     if (track.audioKey || track.videoKey) {
       void apiGetPlaybackUrls(track.id).then((urls) => {
-        if (!urls) return;
+        if (reqId !== playRequestIdRef.current || !urls) return;
         const updatedTrack: Track = {
           ...track,
           audioUrl: urls.audioUrl ?? track.audioUrl,
           videoUrl: urls.videoUrl ?? track.videoUrl,
         };
         setCurrentTrack(updatedTrack);
-        if (urls.audioUrl && urls.audioUrl !== track.audioUrl) {
+        const mediaChanged =
+          (urls.audioUrl && urls.audioUrl !== track.audioUrl) ||
+          (!track.audioUrl && urls.videoUrl && urls.videoUrl !== track.videoUrl);
+        if (mediaChanged) {
           audioEngine.start(updatedTrack, 0);
         }
       });
@@ -590,26 +637,47 @@ export function App() {
     }
   };
 
-  const handleUploadAiTrack = (newTrack: Track) => {
-    void apiCreateTrack({
-      title: newTrack.title,
-      artist: newTrack.artist,
-      genre: newTrack.genre,
-      moods: newTrack.moods,
-      is_ai_generated: newTrack.isAiGenerated,
-      ai_tool: newTrack.aiTool,
-      ai_prompt: newTrack.aiPrompt,
-      audio_key: newTrack.audioKey,
-      video_key: newTrack.videoKey,
-      thumbnail_key: newTrack.thumbnailKey,
-      inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
-    });
+  const handleUploadAiTrack = async (newTrack: Track) => {
+    if (user.loggedIn && user.id) {
+      const created = await apiCreateTrack({
+        title: newTrack.title,
+        artist: newTrack.artist,
+        genre: newTrack.genre,
+        moods: newTrack.moods,
+        is_ai_generated: newTrack.isAiGenerated,
+        ai_tool: newTrack.aiTool,
+        ai_prompt: newTrack.aiPrompt,
+        audio_key: newTrack.audioKey,
+        video_key: newTrack.videoKey,
+        thumbnail_key: newTrack.thumbnailKey,
+        inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
+      });
+      if (!created || !created.id) {
+        showToast('서버 트랙 등록에 실패했습니다. 로그인 상태를 확인해 주세요.');
+        return;
+      }
+      const syncedTrack: Track = {
+        ...newTrack,
+        id: String(created.id),
+        creatorUserId: user.id,
+        uploadedByUser: true,
+        thumbnailUrl:
+          typeof created.thumbnail_url === 'string'
+            ? created.thumbnail_url
+            : newTrack.thumbnailUrl,
+      };
+      setTracks((prev) => [syncedTrack, ...prev]);
+      playTrack(syncedTrack, [syncedTrack, ...tracks]);
+      showToast(`"${syncedTrack.title}" 업로드 완료! 수익 배분 대상에 등록되었습니다.`);
+      return;
+    }
+
     setTracks((prev) => [newTrack, ...prev]);
     playTrack(newTrack, [newTrack, ...tracks]);
-    showToast(`"${newTrack.title}" 업로드 완료! 수익 배분 대상에 등록되었습니다.`);
+    showToast(`"${newTrack.title}" (데모 세션) 업로드 완료! 실제 저장을 위해 로그인해 주세요.`);
   };
 
-  const handleTipTrack = (track: Track) => {
+  const handleTipTrack = async (track: Track) => {
     if (!user.loggedIn) {
       setAuthModalOpen(true);
       return;
@@ -618,14 +686,26 @@ export function App() {
       showToast('후원할 Fox Point가 부족합니다 (최소 10 FP 필요).');
       return;
     }
-    void apiTipTrack(track.id, 10);
-    setUser((prev) => ({
-      ...prev,
-      foxPoints: prev.foxPoints - 10,
-      creatorEarningsWon: track.uploadedByUser
-        ? prev.creatorEarningsWon + 10
-        : prev.creatorEarningsWon,
-    }));
+    if (user.id) {
+      const res = await apiTipTrack(track.id, 10);
+      if (!res) {
+        showToast('후원 처리에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      setUser((prev) => ({
+        ...prev,
+        foxPoints: res.user.fox_points,
+        creatorEarningsWon: res.user.creator_earnings_won,
+      }));
+    } else {
+      setUser((prev) => ({
+        ...prev,
+        foxPoints: prev.foxPoints - 10,
+        creatorEarningsWon: track.uploadedByUser
+          ? prev.creatorEarningsWon + 10
+          : prev.creatorEarningsWon,
+      }));
+    }
     setTracks((prev) =>
       prev.map((t) =>
         t.id === track.id ? { ...t, earningsWon: (t.earningsWon ?? 0) + 10 } : t
@@ -641,18 +721,39 @@ export function App() {
     showToast('AI 프롬프트가 클립보드에 복사되었습니다!');
   };
 
-  const handleRedeemPoints = () => {
+  const handleRedeemPoints = async () => {
     if (!user.loggedIn || user.foxPoints < 100) return;
+    if (user.id) {
+      const res = await apiRedeemPoints();
+      if (!res) {
+        showToast('포인트 정산 요청에 실패했습니다.');
+        return;
+      }
+      setUser((prev) => ({ ...prev, foxPoints: res.user.fox_points }));
+      showToast(`${res.redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
+      return;
+    }
     const redeemed = user.foxPoints;
-    void apiRedeemPoints();
     setUser((prev) => ({ ...prev, foxPoints: 0 }));
     showToast(`${redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
   };
 
-  const handleWithdrawCreator = () => {
+  const handleWithdrawCreator = async () => {
     if (!user.loggedIn || user.creatorEarningsWon < 10000) return;
+    if (user.id) {
+      const res = await apiWithdrawCreatorEarnings();
+      if (!res) {
+        showToast('수익 출금 신청에 실패했습니다.');
+        return;
+      }
+      setUser((prev) => ({
+        ...prev,
+        creatorEarningsWon: res.user.creator_earnings_won,
+      }));
+      showToast(`₩${res.withdrawnWon.toLocaleString()} 크리에이터 수익 출금 신청이 완료되었습니다!`);
+      return;
+    }
     const amount = user.creatorEarningsWon;
-    void apiWithdrawCreatorEarnings();
     setUser((prev) => ({ ...prev, creatorEarningsWon: 0 }));
     showToast(`₩${amount.toLocaleString()} 크리에이터 수익 출금 신청이 완료되었습니다!`);
   };
@@ -1041,7 +1142,9 @@ export function App() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={(apiUser) => {
+          currentUserIdRef.current = apiUser.id;
           setUser({
+            id: apiUser.id,
             loggedIn: true,
             name: apiUser.display_name,
             avatarUrl: apiUser.avatar_url ?? null,
@@ -1052,6 +1155,13 @@ export function App() {
             createdAt: apiUser.created_at,
             trialEndsAt: apiUser.trial_ends_at ?? null,
           });
+          setTracks((prev) =>
+            prev.map((t) =>
+              t.creatorUserId
+                ? { ...t, uploadedByUser: t.creatorUserId === apiUser.id }
+                : t
+            )
+          );
           showToast(`${apiUser.display_name}님, 환영합니다!`);
         }}
         onOfflineDemoLogin={(name) => {

@@ -64,6 +64,7 @@ export interface Track {
   thumbnailKey?: string | null;
   mediaType?: 'audio' | 'video' | 'both';
   uploadedByUser?: boolean;
+  creatorUserId?: string | null;
   earningsWon?: number;
   adImpressions?: number;
 }
@@ -119,6 +120,7 @@ export interface AdConfig {
 }
 
 export interface UserAccount {
+  id?: string;
   loggedIn: boolean;
   name: string;
   avatarUrl?: string | null;

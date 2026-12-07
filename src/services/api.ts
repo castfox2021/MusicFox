@@ -201,6 +201,7 @@ export async function apiGetPlaybackUrls(trackId: string): Promise<{
 
 export interface ApiTrackRow {
   id: string;
+  creator_user_id?: string | null;
   title: string;
   artist: string;
   album: string;

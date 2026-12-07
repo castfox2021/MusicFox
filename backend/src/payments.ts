@@ -49,8 +49,7 @@ export function verifyWebhookHmac(
   signature: string | undefined,
   secret: string | undefined
 ): boolean {
-  if (!secret) return true; // Allow local dev testing when secret is unset
-  if (!signature) return false;
+  if (!secret || !signature) return false;
   const expected = crypto
     .createHmac('sha256', secret)
     .update(payload)

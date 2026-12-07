@@ -90,10 +90,12 @@ export async function createPresignedUploadUrl(params: {
     return { mode: 'r2', key, uploadUrl, expiresInSec: UPLOAD_TTL_SECONDS };
   }
 
+  const exp = Math.floor(Date.now() / 1000) + UPLOAD_TTL_SECONDS;
+  const sig = signLocalStream(key, exp);
   return {
     mode: 'local',
     key,
-    uploadUrl: `${apiOrigin}/api/media/local-upload?key=${encodeURIComponent(key)}`,
+    uploadUrl: `${apiOrigin}/api/media/local-upload?key=${encodeURIComponent(key)}&exp=${exp}&sig=${sig}`,
     expiresInSec: UPLOAD_TTL_SECONDS,
   };
 }
