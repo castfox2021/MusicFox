@@ -68,6 +68,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   String? _authToken;
 
   int _playCountSinceInterstitial = 0;
+  int _playRequestSeq = 0;
   AdConfig _adConfig = const AdConfig();
 
   UserAccount _user = const UserAccount(
@@ -200,6 +201,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   Future<void> _playTrack(Track track) async {
+    final requestSeq = ++_playRequestSeq;
     final adExempt = _user.isAdExempt(_adConfig);
     setState(() {
       _currentTrack = track;
@@ -233,6 +235,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       }
     }
     final urls = await _api.getPlaybackUrls(track.id);
+    if (!mounted || requestSeq != _playRequestSeq) return;
     final signedAudioUrl = urls?['audioUrl'] ?? urls?['videoUrl'];
     final signedVideoUrl = urls?['videoUrl'];
     if (signedAudioUrl != null && signedAudioUrl.isNotEmpty) {
@@ -290,14 +293,36 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         onSelectTrack: (t) => _playTrack(t),
         onNext: _playNext,
         onPrev: _playPrev,
-        onTip10Fp: () {
-          if (_user.foxPoints < 10) return;
-          setState(() {
-            _user = _user.copyWith(foxPoints: _user.foxPoints - 10);
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('"${_currentTrack.title}" 크리에이터에게 +10 FP 후원 완료!')),
-          );
+        onTip10Fp: () async {
+          if (_authToken == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('로그인 후 후원할 수 있습니다.')),
+            );
+            return;
+          }
+          if (_user.foxPoints < 10) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('FP가 부족합니다.')),
+            );
+            return;
+          }
+          final result = await _api.tipTrack(_currentTrack.id, 10, _authToken!);
+          if (!mounted) return;
+          if (result != null && result['ok'] == true) {
+            setState(() {
+              _user = _user.copyWith(
+                foxPoints: (result['remaining_fp'] as num?)?.toInt() ??
+                    (_user.foxPoints - 10),
+              );
+            });
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('"${_currentTrack.title}" 크리에이터에게 +10 FP 후원 완료!')),
+            );
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('후원 처리에 실패했습니다. 잠시 후 다시 시도해주세요.')),
+            );
+          }
         },
         authToken: _authToken,
         initialLiked: _likedTrackIds.contains(_currentTrack.id),

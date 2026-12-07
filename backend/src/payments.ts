@@ -3,26 +3,46 @@ import { pool, USER_PUBLIC_COLUMNS } from './db.js';
 
 export const PREMIUM_PRICE_WON = 9900;
 
+export class SubscriptionConflictError extends Error {
+  statusCode = 409;
+}
+
 export async function activatePremiumSubscription(params: {
   userId: string;
   provider: 'stripe' | 'toss' | 'apple_iap' | 'google_play';
   externalSubId: string;
   amountWon?: number;
+  currentPeriodEnd?: Date;
 }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
+    const existingRes = await client.query(
+      `SELECT user_id FROM subscriptions WHERE external_sub_id = $1 FOR UPDATE`,
+      [params.externalSubId]
+    );
+    const existingUserId = existingRes.rows[0]?.user_id as string | undefined;
+    if (existingUserId && existingUserId !== params.userId) {
+      throw new SubscriptionConflictError(
+        'Subscription transaction is already linked to another account'
+      );
+    }
+
+    const periodEnd = params.currentPeriodEnd ?? null;
     await client.query(
-      `INSERT INTO subscriptions (user_id, provider, external_sub_id, status, plan_amount_won)
-       VALUES ($1, $2, $3, 'active', $4)
+      `INSERT INTO subscriptions (user_id, provider, external_sub_id, status, plan_amount_won, current_period_end)
+       VALUES ($1, $2, $3, 'active', $4, COALESCE($5, NOW() + INTERVAL '30 days'))
        ON CONFLICT (external_sub_id)
-       DO UPDATE SET status = 'active', current_period_end = NOW() + INTERVAL '30 days'`,
+       DO UPDATE SET
+         status = 'active',
+         current_period_end = COALESCE($5, subscriptions.current_period_end)`,
       [
         params.userId,
         params.provider,
         params.externalSubId,
         params.amountWon ?? PREMIUM_PRICE_WON,
+        periodEnd,
       ]
     );
 

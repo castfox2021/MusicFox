@@ -12,12 +12,18 @@ export async function checkAdRewardEligibility(params: {
   userId: string;
   isMuted?: boolean;
   watchedSec?: number;
+  minWatchedSec?: number;
 }): Promise<AntiFraudCheckResult> {
   if (params.isMuted) {
     return { allowed: false, reason: 'Muted playback is not eligible for rewards' };
   }
-  if (params.watchedSec !== undefined && params.watchedSec < 5) {
-    return { allowed: false, reason: 'Minimum 5s ad watch required' };
+  const minSec = params.minWatchedSec ?? 5;
+  if (
+    params.watchedSec === undefined ||
+    !Number.isFinite(params.watchedSec) ||
+    params.watchedSec < minSec
+  ) {
+    return { allowed: false, reason: `Minimum ${minSec}s ad watch required` };
   }
 
   // Check last ad_event timestamp for this user

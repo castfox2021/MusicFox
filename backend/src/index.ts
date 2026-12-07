@@ -14,6 +14,7 @@ import { checkAdRewardEligibility } from './antiFraud.js';
 import {
   activatePremiumSubscription,
   PREMIUM_PRICE_WON,
+  SubscriptionConflictError,
   verifyWebhookHmac,
 } from './payments.js';
 import {
@@ -28,6 +29,7 @@ import {
   resolveSafeLocalPath,
   saveAvatarBuffer,
   verifyLocalStreamSignature,
+  verifyLocalUploadSignature,
 } from './storage.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 
@@ -508,7 +510,7 @@ app.put(
     const key = String(req.query.key ?? '');
     const exp = Number(req.query.exp ?? 0);
     const sig = String(req.query.sig ?? '');
-    if (!key || !key.startsWith('tracks/') || !verifyLocalStreamSignature(key, exp, sig)) {
+    if (!key || !key.startsWith('tracks/') || !verifyLocalUploadSignature(key, exp, sig)) {
       res.status(403).json({ error: 'Invalid or expired upload signature' });
       return;
     }
@@ -1125,19 +1127,32 @@ app.post('/api/tracks/:trackId/tip', requireAuth, async (req: AuthedRequest, res
   }
 });
 
-const recentPlayCredits = new Map<string, number>();
-
 app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, res) => {
   const rawListened = Number(req.body?.listened_sec ?? 0);
   const listenedSec = Number.isFinite(rawListened) ? Math.max(0, Math.min(3600, rawListened)) : 0;
   const isMuted = Boolean(req.body?.is_muted ?? false);
   const userId = req.userId ?? null;
-  const actorKey = `${userId ?? req.ip}:${req.params.trackId}`;
   const DAY1_PLAY_REWARD_WON = 12;
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+
+    let withinCooldown = true;
+    if (userId && listenedSec >= 30 && !isMuted) {
+      const cooldownRes = await client.query(
+        `SELECT 1 FROM play_events
+         WHERE user_id = $1
+           AND track_id = $2
+           AND listened_sec >= 30
+           AND is_muted = FALSE
+           AND created_at > NOW() - INTERVAL '3 minutes'
+         LIMIT 1`,
+        [userId, req.params.trackId]
+      );
+      withinCooldown = (cooldownRes.rowCount ?? 0) > 0;
+    }
+
     await client.query(
       `INSERT INTO play_events (user_id, track_id, listened_sec, is_muted)
        VALUES ($1, $2, $3, $4)`,
@@ -1145,12 +1160,8 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
     );
 
     let creatorCreditedWon = 0;
-    const now = Date.now();
-    const lastCreditedAt = recentPlayCredits.get(actorKey) ?? 0;
-    const withinCooldown = now - lastCreditedAt < 3 * 60 * 1000;
 
     if (userId && listenedSec >= 30 && !isMuted && !withinCooldown) {
-      recentPlayCredits.set(actorKey, now);
       const trkRes = await client.query(
         `UPDATE tracks
          SET plays_count = plays_count + 1,
@@ -1219,7 +1230,8 @@ app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
       const check = await checkAdRewardEligibility({
         userId: req.userId!,
         isMuted: Boolean(is_muted),
-        watchedSec: watched_sec !== undefined ? Number(watched_sec) : undefined,
+        watchedSec: Number(watched_sec),
+        minWatchedSec: ad_type === 'interstitial' ? 1 : 5,
       });
       if (!check.allowed) {
         res.status(429).json({ error: check.reason, reward_fp: 0 });
@@ -1468,7 +1480,15 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
             'exclude-old-transactions': true,
           }),
         });
-        return (await resp.json()) as { status?: number; latest_receipt_info?: Array<{ transaction_id?: string }> };
+        return (await resp.json()) as {
+          status?: number;
+          latest_receipt_info?: Array<{
+            transaction_id?: string;
+            original_transaction_id?: string;
+            expires_date_ms?: string;
+            cancellation_date_ms?: string;
+          }>;
+        };
       };
       let data = await verifyApple('https://buy.itunes.apple.com/verifyReceipt');
       if (data.status === 21007) {
@@ -1478,11 +1498,25 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
         res.status(402).json({ error: `Invalid Apple receipt (status: ${data.status})` });
         return;
       }
-      const txId = data.latest_receipt_info?.[0]?.transaction_id ?? crypto.createHash('sha256').update(String(receiptToken)).digest('hex').slice(0, 32);
+      const receipts = (data.latest_receipt_info ?? []).slice().sort(
+        (a, b) => Number(b.expires_date_ms ?? 0) - Number(a.expires_date_ms ?? 0)
+      );
+      const latest = receipts[0];
+      const expiresMs = Number(latest?.expires_date_ms ?? 0);
+      if (!latest || latest.cancellation_date_ms || !Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+        res.status(402).json({ error: 'Apple subscription is expired or cancelled' });
+        return;
+      }
+      const txId = latest.original_transaction_id ?? latest.transaction_id;
+      if (!txId) {
+        res.status(402).json({ error: 'Missing Apple transaction identifier' });
+        return;
+      }
       const user = await activatePremiumSubscription({
         userId: req.userId!,
         provider: 'apple_iap',
         externalSubId: `ios_${txId}`,
+        currentPeriodEnd: new Date(expiresMs),
       });
       res.json({ ok: true, user });
       return;
@@ -1492,6 +1526,10 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
       error: 'Google Play IAP server verification is not configured yet',
     });
   } catch (err) {
+    if (err instanceof SubscriptionConflictError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
     res.status(500).json({ error: String(err) });
   }
 });

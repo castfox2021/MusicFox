@@ -33,6 +33,10 @@ interface ExpandedPlayerProps {
   onRemoveFromQueue: (trackId: string) => void;
   onOpenArtist: (artistId: string) => void;
   onTipTrack: (track: Track) => void;
+  onVideoPlay?: () => void;
+  onVideoPause?: () => void;
+  onVideoTimeUpdate?: (sec: number) => void;
+  onVideoEnded?: () => void;
 }
 
 export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
@@ -51,6 +55,10 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   onRemoveFromQueue,
   onOpenArtist,
   onTipTrack,
+  onVideoPlay,
+  onVideoPause,
+  onVideoTimeUpdate,
+  onVideoEnded,
 }) => {
   const [activeTab, setActiveTab] = useState<PlayerTab>('upnext');
   const [mediaMode, setMediaMode] = useState<MediaMode>('song');
@@ -279,6 +287,10 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                 controls
                 autoPlay
                 playsInline
+                onPlay={() => onVideoPlay?.()}
+                onPause={() => onVideoPause?.()}
+                onTimeUpdate={(e) => onVideoTimeUpdate?.(e.currentTarget.currentTime)}
+                onEnded={() => onVideoEnded?.()}
                 className="w-full h-full object-contain bg-black"
               />
             </div>

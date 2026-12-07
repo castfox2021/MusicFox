@@ -91,7 +91,7 @@ export async function createPresignedUploadUrl(params: {
   }
 
   const exp = Math.floor(Date.now() / 1000) + UPLOAD_TTL_SECONDS;
-  const sig = signLocalStream(key, exp);
+  const sig = signLocalUpload(key, exp);
   return {
     mode: 'local',
     key,
@@ -100,11 +100,29 @@ export async function createPresignedUploadUrl(params: {
   };
 }
 
-export function signLocalStream(key: string, exp: number): string {
+function signLocalScoped(scope: 'stream' | 'upload', key: string, exp: number): string {
   return crypto
     .createHmac('sha256', SIGNING_SECRET)
-    .update(`${key}:${exp}`)
+    .update(`${scope}:${key}:${exp}`)
     .digest('hex');
+}
+
+function verifyLocalScoped(
+  scope: 'stream' | 'upload',
+  key: string,
+  exp: number,
+  sig: string
+): boolean {
+  if (!Number.isFinite(exp) || Date.now() > exp * 1000) return false;
+  const expected = signLocalScoped(scope, key, exp);
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(sig, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function signLocalStream(key: string, exp: number): string {
+  return signLocalScoped('stream', key, exp);
 }
 
 export function verifyLocalStreamSignature(
@@ -112,12 +130,19 @@ export function verifyLocalStreamSignature(
   exp: number,
   sig: string
 ): boolean {
-  if (!Number.isFinite(exp) || Date.now() > exp * 1000) return false;
-  const expected = signLocalStream(key, exp);
-  const a = Buffer.from(expected, 'utf8');
-  const b = Buffer.from(sig, 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  return verifyLocalScoped('stream', key, exp, sig);
+}
+
+export function signLocalUpload(key: string, exp: number): string {
+  return signLocalScoped('upload', key, exp);
+}
+
+export function verifyLocalUploadSignature(
+  key: string,
+  exp: number,
+  sig: string
+): boolean {
+  return verifyLocalScoped('upload', key, exp, sig);
 }
 
 export async function createSignedPlaybackUrl(

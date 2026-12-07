@@ -136,32 +136,31 @@ export function App() {
   const currentUserIdRef = useRef<string | undefined>(undefined);
   currentUserIdRef.current = user.id;
 
+  const clearUserLibrary = () => {
+    setLikedIds(new Set());
+    setSubscribedArtistIds(new Set());
+    setRecentlyPlayedIds([]);
+    setPlaylists(INITIAL_PLAYLISTS);
+  };
+
   const syncLibraryFromServer = (creatorName: string) => {
     void apiFetchLibrary().then((lib) => {
       if (!lib) return;
-      if (lib.likedTrackIds.length > 0) {
-        setLikedIds(new Set(lib.likedTrackIds));
-      }
-      if (lib.subscribedArtistIds.length > 0) {
-        setSubscribedArtistIds(new Set(lib.subscribedArtistIds));
-      }
-      if (lib.recentlyPlayedIds.length > 0) {
-        setRecentlyPlayedIds(lib.recentlyPlayedIds);
-      }
-      if (lib.playlists.length > 0) {
-        const dbPlaylists: Playlist[] = lib.playlists.map((p) => ({
-          id: p.id,
-          title: p.title,
-          description: p.description,
-          creator: creatorName,
-          trackIds: p.track_ids ?? [],
-          accentColor: p.accent_color || '#ff4e45',
-          secondaryColor: p.secondary_color || '#2b1055',
-          isUserCreated: true,
-          isPinned: p.is_pinned,
-        }));
-        setPlaylists([...dbPlaylists, ...INITIAL_PLAYLISTS]);
-      }
+      setLikedIds(new Set(lib.likedTrackIds));
+      setSubscribedArtistIds(new Set(lib.subscribedArtistIds));
+      setRecentlyPlayedIds(lib.recentlyPlayedIds);
+      const dbPlaylists: Playlist[] = lib.playlists.map((p) => ({
+        id: p.id,
+        title: p.title,
+        description: p.description,
+        creator: creatorName,
+        trackIds: p.track_ids ?? [],
+        accentColor: p.accent_color || '#ff4e45',
+        secondaryColor: p.secondary_color || '#2b1055',
+        isUserCreated: true,
+        isPinned: p.is_pinned,
+      }));
+      setPlaylists([...dbPlaylists, ...INITIAL_PLAYLISTS]);
     });
   };
 
@@ -247,8 +246,8 @@ export function App() {
       }));
 
       setTracks((prev) => {
-        const existingTitles = new Set(prev.map((t) => t.title));
-        const newFromDb = mapped.filter((m) => !existingTitles.has(m.title));
+        const existingIds = new Set(prev.map((t) => t.id));
+        const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
         return [...newFromDb, ...prev];
       });
     });
@@ -686,7 +685,15 @@ export function App() {
   const handleSelectTier = (tier: MembershipTier) => {
     if (tier === 'guest') {
       setAuthToken(null);
-      setUser((prev) => ({ ...prev, loggedIn: false, tier: 'guest' }));
+      clearUserLibrary();
+      setUser({
+        loggedIn: false,
+        name: '게스트',
+        tier: 'guest',
+        foxPoints: 0,
+        adViewsCount: 0,
+        creatorEarningsWon: 0,
+      });
       showToast('로그아웃되었습니다. (비로그인 상태에서는 리워드가 적립되지 않습니다)');
     } else if (tier === 'free') {
       if (!user.loggedIn) {
@@ -900,9 +907,14 @@ export function App() {
     showToast(`"${artistName}" 크리에이터가 차단되었습니다. 피드에서 숨겨집니다.`);
   };
 
-  const handleDeleteAccount = () => {
-    void apiDeleteAccount();
+  const handleDeleteAccount = async () => {
+    const res = await apiDeleteAccount();
+    if (!res?.ok) {
+      showToast('계정 삭제에 실패했습니다. 잠시 후 다시 시도해주세요.');
+      return;
+    }
     setAuthToken(null);
+    clearUserLibrary();
     setUser({
       loggedIn: false,
       name: '게스트',
@@ -1140,6 +1152,10 @@ export function App() {
         onRemoveFromQueue={handleRemoveFromQueue}
         onOpenArtist={(artistId) => handleOpenDetail({ kind: 'artist', id: artistId })}
         onTipTrack={handleTipTrack}
+        onVideoPlay={() => setIsPlaying(true)}
+        onVideoPause={() => setIsPlaying(false)}
+        onVideoTimeUpdate={(sec) => setCurrentTime(sec)}
+        onVideoEnded={handleTrackEnd}
       />
 
       <AdBannerBar

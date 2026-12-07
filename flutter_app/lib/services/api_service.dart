@@ -439,4 +439,25 @@ class MusicFoxApiService {
       );
     } catch (_) {}
   }
+
+  Future<Map<String, dynamic>?> tipTrack(
+    String trackId,
+    int amountFp,
+    String jwt,
+  ) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/tracks/$trackId/tip'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({'amount_fp': amountFp}),
+      );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
 }

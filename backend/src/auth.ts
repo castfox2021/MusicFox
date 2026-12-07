@@ -1,8 +1,13 @@
 import type express from 'express';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET =
-  process.env.JWT_SECRET ?? 'musicfox-dev-jwt-secret-change-in-prod';
+const JWT_SECRET = (() => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret && process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable must be set in production');
+  }
+  return secret ?? 'musicfox-dev-jwt-secret-change-in-prod';
+})();
 
 export interface AuthPayload {
   userId: string;
