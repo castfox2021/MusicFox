@@ -267,6 +267,7 @@ class MusicFoxApiService {
     required String title,
     required String artist,
     required String genre,
+    bool isAiGenerated = true,
     String? aiTool,
     String? aiPrompt,
     String? jwt,
@@ -283,7 +284,10 @@ class MusicFoxApiService {
           'title': title,
           'artist': artist,
           'genre': genre,
-          'ai_tool': aiTool ?? 'Suno v4',
+          'is_ai_generated': isAiGenerated,
+          'ai_tool': isAiGenerated
+              ? (aiTool ?? 'Suno v4')
+              : (aiTool ?? '오리지널 / 일반 음악'),
           'ai_prompt': aiPrompt ?? '',
         }),
       );

@@ -13,6 +13,7 @@ interface UploadAiTrackModalProps {
 }
 
 const AI_TOOLS = ['Suno v4', 'Udio 1.5', 'MusicGen', 'Stable Audio', '직접 작곡 + AI'];
+const ORIGINAL_SOURCES = ['직접 작곡 / 오리지널', '스튜디오 녹음', '라이브 / 커버', '공식 뮤직비디오'];
 
 const GENRE_SYNTH_MAP: Record<string, Track['audio']['synthType']> = {
   신스팝: 'chill',
@@ -32,7 +33,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState(defaultArtist || 'FoxCreator');
+  const [isAiGenerated, setIsAiGenerated] = useState(true);
   const [aiTool, setAiTool] = useState(inspiredByTrack?.aiTool ?? 'Suno v4');
+  const [originalSource, setOriginalSource] = useState(ORIGINAL_SOURCES[0]);
   const [aiPrompt, setAiPrompt] = useState(inspiredByTrack?.aiPrompt ?? '');
 
   React.useEffect(() => {
@@ -105,11 +108,11 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     const pick = palette[Math.floor(Math.random() * palette.length)];
 
     const newTrack: Track = {
-      id: `trk-ai-${Date.now()}`,
+      id: `trk-${isAiGenerated ? 'ai' : 'orig'}-${Date.now()}`,
       title: title.trim(),
       artist: artist.trim() || 'FoxCreator',
       artistId: 'art-fox-noir',
-      album: 'AI Creator Single',
+      album: videoUrl && !audioUrl ? 'Music Video' : isAiGenerated ? 'AI Creator Single' : 'Original Single',
       albumId: 'alb-1',
       year: 2026,
       durationSec: 185,
@@ -133,10 +136,12 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       },
       lyrics: lyricsText.trim()
         ? lyricsText.trim().split('\n')
-        : ['[AI Generated Track]', aiPrompt || 'AI 크리에이터가 업로드한 오리지널 트랙입니다.'],
-      isAiGenerated: true,
-      aiTool,
-      aiPrompt: aiPrompt.trim() || `${genre}, ${mood} mood, created with ${aiTool}`,
+        : isAiGenerated
+          ? ['[AI Generated Track]', aiPrompt || 'AI 크리에이터가 업로드한 오리지널 트랙입니다.']
+          : ['[Original Track]', aiPrompt || '크리에이터가 업로드한 오리지널 음악 / 뮤직비디오입니다.'],
+      isAiGenerated,
+      aiTool: isAiGenerated ? aiTool : originalSource,
+      aiPrompt: aiPrompt.trim() || (isAiGenerated ? `${genre}, ${mood} mood, created with ${aiTool}` : `${genre}, ${mood} mood (${originalSource})`),
       inspiredByTrackId: inspiredByTrack?.id,
       audioUrl,
       videoUrl,
@@ -165,7 +170,7 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[#ff4e45]" />
-            <h3 className="text-lg font-bold text-white">AI 음악 올리기 & 수익 창출</h3>
+            <h3 className="text-lg font-bold text-white">음악 & 뮤직비디오 올리기</h3>
           </div>
           <button
             type="button"
@@ -177,6 +182,32 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+          {/* Track Type Toggle */}
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white/[0.06] border border-white/10">
+            <button
+              type="button"
+              onClick={() => setIsAiGenerated(true)}
+              className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                isAiGenerated
+                  ? 'bg-[#ff4e45] text-white shadow'
+                  : 'text-[#aaaaaa] hover:text-white'
+              }`}
+            >
+              ✨ AI 음악 / AI MV
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAiGenerated(false)}
+              className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                !isAiGenerated
+                  ? 'bg-[#3ea6ff] text-black shadow'
+                  : 'text-[#aaaaaa] hover:text-white'
+              }`}
+            >
+              🎵 일반 음악 / 뮤직비디오
+            </button>
+          </div>
+
           {/* Audio & Music Video Upload */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -240,18 +271,34 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs text-[#aaaaaa] mb-1">사용 AI 툴</label>
-              <select
-                value={aiTool}
-                onChange={(e) => setAiTool(e.target.value)}
-                className="w-full bg-[#242424] border border-white/15 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none"
-              >
-                {AI_TOOLS.map((tool) => (
-                  <option key={tool} value={tool}>
-                    {tool}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-xs text-[#aaaaaa] mb-1">
+                {isAiGenerated ? '사용 AI 툴' : '제작 방식'}
+              </label>
+              {isAiGenerated ? (
+                <select
+                  value={aiTool}
+                  onChange={(e) => setAiTool(e.target.value)}
+                  className="w-full bg-[#242424] border border-white/15 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none"
+                >
+                  {AI_TOOLS.map((tool) => (
+                    <option key={tool} value={tool}>
+                      {tool}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={originalSource}
+                  onChange={(e) => setOriginalSource(e.target.value)}
+                  className="w-full bg-[#242424] border border-white/15 rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none"
+                >
+                  {ORIGINAL_SOURCES.map((src) => (
+                    <option key={src} value={src}>
+                      {src}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
             <div>
               <label className="block text-xs text-[#aaaaaa] mb-1">장르</label>
@@ -285,13 +332,17 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
 
           <div>
             <label className="block text-xs text-[#aaaaaa] mb-1">
-              AI 프롬프트 / 제작 노트 (자랑하기)
+              {isAiGenerated ? 'AI 프롬프트 / 제작 노트 (자랑하기)' : '곡 소개 / 뮤직비디오 노트'}
             </label>
             <textarea
               rows={2}
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="예: Dreamy K-Pop synthwave, 118 BPM, warm analog bass, neon night"
+              placeholder={
+                isAiGenerated
+                  ? '예: Dreamy K-Pop synthwave, 118 BPM, warm analog bass, neon night'
+                  : '예: 직접 작곡·녹음한 어쿠스틱 싱글 및 공식 뮤직비디오입니다.'
+              }
               className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/40 resize-none"
             />
           </div>

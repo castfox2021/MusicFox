@@ -176,6 +176,7 @@ export async function apiCreateTrack(params: {
   artist: string;
   genre: string;
   moods: string[];
+  is_ai_generated?: boolean;
   ai_tool?: string;
   ai_prompt?: string;
   audio_key?: string | null;

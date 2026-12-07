@@ -601,6 +601,7 @@ export function App() {
       artist: newTrack.artist,
       genre: newTrack.genre,
       moods: newTrack.moods,
+      is_ai_generated: newTrack.isAiGenerated,
       ai_tool: newTrack.aiTool,
       ai_prompt: newTrack.aiPrompt,
       audio_key: newTrack.audioKey,

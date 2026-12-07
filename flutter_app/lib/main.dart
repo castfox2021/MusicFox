@@ -593,89 +593,119 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   void _openUploadSheet() {
     final titleCtrl = TextEditingController();
     final promptCtrl = TextEditingController();
+    bool isAiGenerated = true;
     String selectedTool = 'Suno v4';
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF181818),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'AI 음악 올리기 & 수익 창출',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: titleCtrl,
-              decoration: const InputDecoration(
-                labelText: '곡 제목',
-                border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '음악 & 뮤직비디오 올리기',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: promptCtrl,
-              decoration: const InputDecoration(
-                labelText: 'AI 프롬프트 (자랑하기)',
-                border: OutlineInputBorder(),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('AI 음악 / AI MV'),
+                    selected: isAiGenerated,
+                    onSelected: (_) => setSheetState(() {
+                      isAiGenerated = true;
+                      selectedTool = 'Suno v4';
+                    }),
+                  ),
+                  ChoiceChip(
+                    label: const Text('일반 음악 / 뮤직비디오'),
+                    selected: !isAiGenerated,
+                    onSelected: (_) => setSheetState(() {
+                      isAiGenerated = false;
+                      selectedTool = '오리지널 / 일반 음악';
+                    }),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF4E45),
-                  foregroundColor: Colors.white,
+              const SizedBox(height: 14),
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: '곡 제목',
+                  border: OutlineInputBorder(),
                 ),
-                onPressed: () async {
-                  if (titleCtrl.text.trim().isEmpty) return;
-                  final createdTitle = titleCtrl.text.trim();
-                  final createdPrompt = promptCtrl.text.trim();
-                  final apiCreated = await _api.createTrack(
-                    title: createdTitle,
-                    artist: _user.displayName,
-                    genre: '신스팝',
-                    aiTool: selectedTool,
-                    aiPrompt: createdPrompt,
-                    jwt: _authToken,
-                  );
-                  final created = apiCreated ??
-                      Track(
-                        id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
-                        title: createdTitle,
-                        artist: _user.displayName,
-                        album: 'AI Creator Single',
-                        genre: '신스팝',
-                        durationSec: 185,
-                        aiTool: selectedTool,
-                        aiPrompt: createdPrompt,
-                        accentColor: const Color(0xFFFF4E45),
-                        secondaryColor: const Color(0xFF2B1055),
-                      );
-                  if (!mounted) return;
-                  setState(() {
-                    _tracks = [created, ..._tracks];
-                    _currentTrack = created;
-                    _isPlaying = true;
-                  });
-                  _playTrack(created);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                },
-                child: const Text('업로드 & 바로 재생'),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: promptCtrl,
+                decoration: InputDecoration(
+                  labelText: isAiGenerated
+                      ? 'AI 프롬프트 (자랑하기)'
+                      : '곡 소개 / 뮤직비디오 노트',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF4E45),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    if (titleCtrl.text.trim().isEmpty) return;
+                    final createdTitle = titleCtrl.text.trim();
+                    final createdPrompt = promptCtrl.text.trim();
+                    final apiCreated = await _api.createTrack(
+                      title: createdTitle,
+                      artist: _user.displayName,
+                      genre: '신스팝',
+                      isAiGenerated: isAiGenerated,
+                      aiTool: selectedTool,
+                      aiPrompt: createdPrompt,
+                      jwt: _authToken,
+                    );
+                    final created = apiCreated ??
+                        Track(
+                          id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
+                          title: createdTitle,
+                          artist: _user.displayName,
+                          album: isAiGenerated
+                              ? 'AI Creator Single'
+                              : 'Original Single',
+                          genre: '신스팝',
+                          durationSec: 185,
+                          aiTool: selectedTool,
+                          aiPrompt: createdPrompt,
+                          accentColor: const Color(0xFFFF4E45),
+                          secondaryColor: const Color(0xFF2B1055),
+                        );
+                    if (!mounted) return;
+                    setState(() {
+                      _tracks = [created, ..._tracks];
+                      _currentTrack = created;
+                      _isPlaying = true;
+                    });
+                    _playTrack(created);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('업로드 & 바로 재생'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

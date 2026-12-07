@@ -615,6 +615,7 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       artist,
       genre,
       moods,
+      is_ai_generated,
       ai_tool,
       ai_prompt,
       audio_url,
@@ -627,21 +628,30 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       return;
     }
 
+    const isAi = is_ai_generated !== false;
     const mediaType =
       audio_key && video_key ? 'both' : video_key ? 'video' : 'audio';
+    const albumName =
+      video_key && !audio_key
+        ? 'Music Video'
+        : isAi
+          ? 'AI Creator Single'
+          : 'Original Single';
 
     try {
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, media_type, inspired_by_track_id)
-         VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, $9, $10, $11, $12)
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, media_type, inspired_by_track_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING *`,
         [
           req.userId,
           title,
           artist,
+          albumName,
           genre,
           Array.isArray(moods) && moods.length > 0 ? moods : ['휴식'],
-          ai_tool ?? 'Suno v4',
+          isAi,
+          isAi ? (ai_tool ?? 'Suno v4') : (ai_tool ?? '오리지널 / 일반 음악'),
           ai_prompt ?? '',
           audio_url ?? null,
           audio_key ?? null,
