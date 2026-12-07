@@ -401,6 +401,35 @@ class MusicFoxApiService {
     return null;
   }
 
+  Future<List<String>> fetchLikedTrackIds(String jwt) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/me/library'),
+        headers: {'Authorization': 'Bearer $jwt'},
+      ).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = data['likedTrackIds'] as List<dynamic>?;
+        if (list != null) {
+          return list.map((e) => e.toString()).toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<void> setTrackLike(String trackId, bool liked, String jwt) async {
+    try {
+      final uri = Uri.parse('$baseUrl/me/likes/$trackId');
+      final headers = {'Authorization': 'Bearer $jwt'};
+      if (liked) {
+        await http.put(uri, headers: headers);
+      } else {
+        await http.delete(uri, headers: headers);
+      }
+    } catch (_) {}
+  }
+
   Future<void> deleteAccount(String? jwt) async {
     if (jwt == null || jwt.isEmpty) return;
     try {

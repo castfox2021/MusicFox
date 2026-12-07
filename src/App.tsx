@@ -35,16 +35,22 @@ import { UploadAiTrackModal } from './components/UploadAiTrackModal';
 import { AuthModal } from './components/AuthModal';
 import { LegalView } from './components/LegalView';
 import {
+  apiAddTrackToPlaylist,
   apiCompleteAd,
+  apiCreatePlaylist,
   apiCreateTrack,
   apiDeleteAccount,
   apiFetchAdConfig,
+  apiFetchLibrary,
   apiFetchMe,
   apiFetchTracks,
   apiGetPlaybackUrls,
   apiRecordPlay,
   apiRedeemPoints,
+  apiRemoveTrackFromPlaylist,
   apiReportContent,
+  apiSetLike,
+  apiSetSubscription,
   apiTipTrack,
   apiUpdateMembership,
   apiWithdrawCreatorEarnings,
@@ -130,6 +136,35 @@ export function App() {
   const currentUserIdRef = useRef<string | undefined>(undefined);
   currentUserIdRef.current = user.id;
 
+  const syncLibraryFromServer = (creatorName: string) => {
+    void apiFetchLibrary().then((lib) => {
+      if (!lib) return;
+      if (lib.likedTrackIds.length > 0) {
+        setLikedIds(new Set(lib.likedTrackIds));
+      }
+      if (lib.subscribedArtistIds.length > 0) {
+        setSubscribedArtistIds(new Set(lib.subscribedArtistIds));
+      }
+      if (lib.recentlyPlayedIds.length > 0) {
+        setRecentlyPlayedIds(lib.recentlyPlayedIds);
+      }
+      if (lib.playlists.length > 0) {
+        const dbPlaylists: Playlist[] = lib.playlists.map((p) => ({
+          id: p.id,
+          title: p.title,
+          description: p.description,
+          creator: creatorName,
+          trackIds: p.track_ids ?? [],
+          accentColor: p.accent_color || '#ff4e45',
+          secondaryColor: p.secondary_color || '#2b1055',
+          isUserCreated: true,
+          isPinned: p.is_pinned,
+        }));
+        setPlaylists([...dbPlaylists, ...INITIAL_PLAYLISTS]);
+      }
+    });
+  };
+
   // Restore authenticated user session & load live PostgreSQL tracks
   useEffect(() => {
     void apiFetchAdConfig().then((cfg) => {
@@ -156,6 +191,7 @@ export function App() {
           t.creatorUserId ? { ...t, uploadedByUser: t.creatorUserId === me.id } : t
         )
       );
+      syncLibraryFromServer(me.display_name);
     });
 
     void apiFetchTracks().then((rows) => {
@@ -397,6 +433,9 @@ export function App() {
     setCreditedPlayTrackId(null);
     setIsPlaying(true);
     setRecentlyPlayedIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 12));
+    if (user.loggedIn && user.id) {
+      void apiRecordPlay({ trackId: track.id, listenedSec: 0, isMuted: muted });
+    }
     audioEngine.start(track, 0);
 
     // Fetch 6-hour signed playback URL from backend/R2 when track has stored media keys
@@ -512,6 +551,10 @@ export function App() {
   };
 
   const toggleLike = (trackId: string) => {
+    const willLike = !likedIds.has(trackId);
+    if (user.loggedIn && user.id) {
+      void apiSetLike(trackId, willLike);
+    }
     setLikedIds((prev) => {
       const next = new Set(prev);
       if (next.has(trackId)) {
@@ -573,7 +616,7 @@ export function App() {
     playTrack(copy[0], copy);
   };
 
-  const handleCreatePlaylist = (title: string, description: string) => {
+  const handleCreatePlaylist = async (title: string, description: string) => {
     const colors = [
       ['#ff4e45', '#2b1055'],
       ['#00d2ff', '#1e3c72'],
@@ -581,8 +624,20 @@ export function App() {
       ['#11998e', '#091e1c'],
     ];
     const pick = colors[playlists.length % colors.length];
+    let playlistId = `pl-user-${Date.now()}`;
+    if (user.loggedIn && user.id) {
+      const created = await apiCreatePlaylist({
+        title,
+        description: description || '내가 만든 재생목록',
+        accent_color: pick[0],
+        secondary_color: pick[1],
+      });
+      if (created?.id) {
+        playlistId = created.id;
+      }
+    }
     const newPl: Playlist = {
-      id: `pl-user-${Date.now()}`,
+      id: playlistId,
       title,
       description: description || '내가 만든 재생목록',
       creator: user.name,
@@ -597,6 +652,9 @@ export function App() {
   };
 
   const handleAddTrackToPlaylist = (playlistId: string, trackId: string) => {
+    if (user.loggedIn && user.id) {
+      void apiAddTrackToPlaylist(playlistId, trackId);
+    }
     setPlaylists((prev) =>
       prev.map((pl) => {
         if (pl.id !== playlistId) return pl;
@@ -609,6 +667,9 @@ export function App() {
   };
 
   const handleRemoveFromPlaylist = (playlistId: string, trackId: string) => {
+    if (user.loggedIn && user.id) {
+      void apiRemoveTrackFromPlaylist(playlistId, trackId);
+    }
     setPlaylists((prev) =>
       prev.map((pl) =>
         pl.id === playlistId
@@ -792,6 +853,10 @@ export function App() {
   };
 
   const toggleSubscribeArtist = (artistId: string) => {
+    const willSubscribe = !subscribedArtistIds.has(artistId);
+    if (user.loggedIn && user.id) {
+      void apiSetSubscription(artistId, willSubscribe);
+    }
     setSubscribedArtistIds((prev) => {
       const next = new Set(prev);
       if (next.has(artistId)) {
@@ -1162,6 +1227,7 @@ export function App() {
                 : t
             )
           );
+          syncLibraryFromServer(apiUser.display_name);
           showToast(`${apiUser.display_name}님, 환영합니다!`);
         }}
         onOfflineDemoLogin={(name) => {

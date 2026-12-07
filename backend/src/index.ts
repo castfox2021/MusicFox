@@ -623,6 +623,177 @@ app.patch('/api/me/membership', requireAuth, async (req: AuthedRequest, res) => 
   }
 });
 
+app.get('/api/me/library', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const [likesRes, subsRes, playlistsRes, recentRes] = await Promise.all([
+      pool.query(
+        'SELECT track_id FROM user_likes WHERE user_id = $1 ORDER BY created_at DESC',
+        [req.userId]
+      ),
+      pool.query(
+        'SELECT artist_id FROM user_subscriptions WHERE user_id = $1 ORDER BY created_at DESC',
+        [req.userId]
+      ),
+      pool.query(
+        'SELECT id, title, description, track_ids, accent_color, secondary_color, is_pinned, created_at FROM user_playlists WHERE user_id = $1 ORDER BY created_at DESC',
+        [req.userId]
+      ),
+      pool.query(
+        `SELECT track_id
+         FROM (
+           SELECT track_id, MAX(created_at) AS last_played
+           FROM play_events
+           WHERE user_id = $1
+           GROUP BY track_id
+         ) t
+         ORDER BY last_played DESC
+         LIMIT 20`,
+        [req.userId]
+      ),
+    ]);
+    res.json({
+      likedTrackIds: likesRes.rows.map((r) => String(r.track_id)),
+      subscribedArtistIds: subsRes.rows.map((r) => String(r.artist_id)),
+      recentlyPlayedIds: recentRes.rows.map((r) => String(r.track_id)),
+      playlists: playlistsRes.rows,
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.put('/api/me/likes/:trackId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query(
+      'INSERT INTO user_likes (user_id, track_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [req.userId, String(req.params.trackId)]
+    );
+    res.json({ ok: true, liked: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete('/api/me/likes/:trackId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query(
+      'DELETE FROM user_likes WHERE user_id = $1 AND track_id = $2',
+      [req.userId, String(req.params.trackId)]
+    );
+    res.json({ ok: true, liked: false });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.put('/api/me/subscriptions/:artistId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query(
+      'INSERT INTO user_subscriptions (user_id, artist_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [req.userId, String(req.params.artistId)]
+    );
+    res.json({ ok: true, subscribed: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete('/api/me/subscriptions/:artistId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query(
+      'DELETE FROM user_subscriptions WHERE user_id = $1 AND artist_id = $2',
+      [req.userId, String(req.params.artistId)]
+    );
+    res.json({ ok: true, subscribed: false });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/me/playlists', requireAuth, async (req: AuthedRequest, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 80) : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 200) : '';
+  if (!title) {
+    res.status(400).json({ error: 'title is required' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO user_playlists (user_id, title, description, accent_color, secondary_color)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, title, description, track_ids, accent_color, secondary_color, is_pinned, created_at`,
+      [
+        req.userId,
+        title,
+        description,
+        req.body?.accent_color ?? '#ff4e45',
+        req.body?.secondary_color ?? '#2b1055',
+      ]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/me/playlists/:playlistId/tracks', requireAuth, async (req: AuthedRequest, res) => {
+  const trackId = String(req.body?.trackId ?? '').trim();
+  if (!trackId) {
+    res.status(400).json({ error: 'trackId is required' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE user_playlists
+       SET track_ids = CASE
+         WHEN NOT ($1 = ANY(track_ids)) THEN array_append(track_ids, $1)
+         ELSE track_ids
+       END
+       WHERE id = $2 AND user_id = $3
+       RETURNING id, title, description, track_ids, accent_color, secondary_color, is_pinned, created_at`,
+      [trackId, req.params.playlistId, req.userId]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'Playlist not found' });
+      return;
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete('/api/me/playlists/:playlistId/tracks/:trackId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `UPDATE user_playlists
+       SET track_ids = array_remove(track_ids, $1)
+       WHERE id = $2 AND user_id = $3
+       RETURNING id, title, description, track_ids, accent_color, secondary_color, is_pinned, created_at`,
+      [String(req.params.trackId), req.params.playlistId, req.userId]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'Playlist not found' });
+      return;
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete('/api/me/playlists/:playlistId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query(
+      'DELETE FROM user_playlists WHERE id = $1 AND user_id = $2',
+      [req.params.playlistId, req.userId]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 app.get('/api/tracks', async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM tracks ORDER BY created_at DESC');

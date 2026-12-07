@@ -57,6 +57,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   BannerAd? _bannerAd;
   bool _isBannerLoaded = false;
   final Set<String> _blockedArtists = {};
+  final Set<String> _likedTrackIds = {};
   String _selectedGenre = '전체';
   String? _authToken;
 
@@ -110,10 +111,21 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       if (me != null) {
         setState(() => _authToken = saved);
         _syncUserFromApi(me);
+        _syncLikes(saved);
       } else {
         await _saveAuthToken(null);
       }
     } catch (_) {}
+  }
+
+  Future<void> _syncLikes(String jwt) async {
+    final ids = await _api.fetchLikedTrackIds(jwt);
+    if (!mounted) return;
+    setState(() {
+      _likedTrackIds
+        ..clear()
+        ..addAll(ids);
+    });
   }
 
   Future<void> _logout() async {
@@ -282,6 +294,19 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           );
         },
         authToken: _authToken,
+        initialLiked: _likedTrackIds.contains(_currentTrack.id),
+        onToggleLike: (liked) {
+          setState(() {
+            if (liked) {
+              _likedTrackIds.add(_currentTrack.id);
+            } else {
+              _likedTrackIds.remove(_currentTrack.id);
+            }
+          });
+          if (_authToken != null) {
+            _api.setTrackLike(_currentTrack.id, liked, _authToken!);
+          }
+        },
         onBlockCreator: (artist) {
           setState(() => _blockedArtists.add(artist));
           ScaffoldMessenger.of(context).showSnackBar(

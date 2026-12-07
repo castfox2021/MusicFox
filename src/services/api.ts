@@ -327,3 +327,84 @@ export async function apiReportContent(params: {
     body: JSON.stringify(params),
   });
 }
+
+export interface ApiUserPlaylist {
+  id: string;
+  title: string;
+  description: string;
+  track_ids: string[];
+  accent_color: string;
+  secondary_color: string;
+  is_pinned: boolean;
+}
+
+export interface ApiLibraryResponse {
+  likedTrackIds: string[];
+  subscribedArtistIds: string[];
+  recentlyPlayedIds: string[];
+  playlists: ApiUserPlaylist[];
+}
+
+export async function apiFetchLibrary(): Promise<ApiLibraryResponse | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiLibraryResponse>('/me/library');
+}
+
+export async function apiSetLike(trackId: string, liked: boolean): Promise<boolean> {
+  if (!getAuthToken()) return false;
+  const res = await apiFetch<{ ok: boolean }>(
+    `/me/likes/${encodeURIComponent(trackId)}`,
+    { method: liked ? 'PUT' : 'DELETE' }
+  );
+  return Boolean(res?.ok);
+}
+
+export async function apiSetSubscription(
+  artistId: string,
+  subscribed: boolean
+): Promise<boolean> {
+  if (!getAuthToken()) return false;
+  const res = await apiFetch<{ ok: boolean }>(
+    `/me/subscriptions/${encodeURIComponent(artistId)}`,
+    { method: subscribed ? 'PUT' : 'DELETE' }
+  );
+  return Boolean(res?.ok);
+}
+
+export async function apiCreatePlaylist(params: {
+  title: string;
+  description: string;
+  accent_color: string;
+  secondary_color: string;
+}): Promise<ApiUserPlaylist | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiUserPlaylist>('/me/playlists', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function apiAddTrackToPlaylist(
+  playlistId: string,
+  trackId: string
+): Promise<ApiUserPlaylist | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiUserPlaylist>(
+    `/me/playlists/${encodeURIComponent(playlistId)}/tracks`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ trackId }),
+    }
+  );
+}
+
+export async function apiRemoveTrackFromPlaylist(
+  playlistId: string,
+  trackId: string
+): Promise<ApiUserPlaylist | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiUserPlaylist>(
+    `/me/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`,
+    { method: 'DELETE' }
+  );
+}

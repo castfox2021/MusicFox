@@ -16,6 +16,9 @@ class ExpandedPlayerSheet extends StatefulWidget {
   final void Function(String artist)? onBlockCreator;
   final String? authToken;
 
+  final bool initialLiked;
+  final void Function(bool liked)? onToggleLike;
+
   const ExpandedPlayerSheet({
     super.key,
     required this.track,
@@ -25,6 +28,8 @@ class ExpandedPlayerSheet extends StatefulWidget {
     required this.onNext,
     required this.onPrev,
     required this.onTip10Fp,
+    this.initialLiked = false,
+    this.onToggleLike,
     this.onBlockCreator,
     this.authToken,
   });
@@ -48,6 +53,7 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
   @override
   void initState() {
     super.initState();
+    _liked = widget.initialLiked;
     _tabController = TabController(length: 3, vsync: this);
     _resolvedVideoUrl = widget.track.videoUrl;
     _loadComments();
@@ -208,7 +214,11 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                           _liked ? Icons.thumb_up : Icons.thumb_up_outlined,
                           color: _liked ? const Color(0xFFFF4E45) : Colors.white,
                         ),
-                        onPressed: () => setState(() => _liked = !_liked),
+                        onPressed: () {
+                          final next = !_liked;
+                          setState(() => _liked = next);
+                          widget.onToggleLike?.call(next);
+                        },
                       ),
                     ],
                   ),

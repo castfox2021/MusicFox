@@ -82,6 +82,32 @@ export async function migrateSchema(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS user_likes (
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      track_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, track_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_subscriptions (
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      artist_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (user_id, artist_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_playlists (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      track_ids TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+      accent_color TEXT NOT NULL DEFAULT '#ff4e45',
+      secondary_color TEXT NOT NULL DEFAULT '#2b1055',
+      is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     ALTER TABLE reward_ledger DROP CONSTRAINT IF EXISTS reward_ledger_kind_check;
     ALTER TABLE reward_ledger ADD CONSTRAINT reward_ledger_kind_check
       CHECK (kind IN (
