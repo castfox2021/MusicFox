@@ -594,6 +594,92 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     }
   }
 
+  void _openLegalPage(bool isPrivacy) {
+    final title = isPrivacy ? 'MusicFox 개인정보처리방침' : 'MusicFox 서비스 이용약관';
+    final sections = isPrivacy
+        ? const [
+            (
+              '1. 수집하는 개인정보 항목',
+              'MusicFox(musicfox.live)는 회원가입, 소셜 로그인(Google/Apple), 크리에이터 수익 정산 및 청취 리워드(FP) 제공을 위해 이메일, 닉네임, 프로필 이미지, 인증 식별자(sub)를 수집합니다.'
+            ),
+            (
+              '2. 개인정보의 이용 목적',
+              'AI 음악 및 오리지널 음악·뮤직비디오 업로드 관리, 광고 수익 20% 청취자 배분 및 크리에이터 Day-1 수익 정산, 부정 이용 방지(Anti-Fraud), 고객 문의 응대에 사용됩니다.'
+            ),
+            (
+              '3. 계정 탈퇴 및 개인정보 파기',
+              '이용자는 언제든지 웹 또는 앱 내 내 계정 → 계정 탈퇴를 통해 즉시 계정을 삭제할 수 있으며, 삭제 시 회원 데이터는 지체 없이 파기됩니다.'
+            ),
+            (
+              '4. 문의처',
+              '개인정보 보호 책임자 이메일: sironge@naver.com\n웹사이트: https://musicfox.live/privacy'
+            ),
+          ]
+        : const [
+            (
+              '1. 서비스 목적',
+              'MusicFox는 AI 음악 및 오리지널 음악·뮤직비디오 크리에이터가 자신의 작품을 공유하고, 구독자 수 제한 없이 Day-1 즉시 수익화(광고·구독 풀·프롬프트 로열티)를 경험할 수 있는 음악 스트리밍 플랫폼입니다.'
+            ),
+            (
+              '2. 저작권 및 콘텐츠 정책',
+              '크리에이터는 타인의 저작권을 침해하지 않는 적법한 AI 생성 또는 오리지널 음원·영상만 업로드해야 합니다. 불법·유해 콘텐츠나 저작권 침해 신고가 접수될 경우 운영정책에 따라 즉시 차단·삭제될 수 있습니다.'
+            ),
+            (
+              '3. 멤버십 및 수익 배분',
+              '무료 회원은 광고가 노출되며 로그인 시 광고 수익의 일부가 Fox Point(FP)로 적립됩니다. MusicFox Premium 결제가 완료된 회원은 광고 없이 서비스를 이용할 수 있습니다.\n웹사이트: https://musicfox.live/terms'
+            ),
+          ];
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => Scaffold(
+          appBar: AppBar(
+            backgroundColor: const Color(0xFF030303),
+            title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          ),
+          body: ListView.separated(
+            padding: const EdgeInsets.all(20),
+            itemCount: sections.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 16),
+            itemBuilder: (_, idx) {
+              final (heading, body) = sections[idx];
+              return Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF141414),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      heading,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFFF6B63),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      body,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.6,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openLoginSheet() {
     showModalBottomSheet(
       context: context,
@@ -751,18 +837,14 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                 TextButton(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('개인정보처리방침: https://musicfox.live/privacy')),
-                    );
+                    _openLegalPage(true);
                   },
                   child: const Text('개인정보처리방침', style: TextStyle(fontSize: 12, color: Colors.white60)),
                 ),
                 TextButton(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('이용약관: https://musicfox.live/terms')),
-                    );
+                    _openLegalPage(false);
                   },
                   child: const Text('이용약관', style: TextStyle(fontSize: 12, color: Colors.white60)),
                 ),
