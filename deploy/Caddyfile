@@ -1,3 +1,7 @@
+{
+	email sironge@naver.com
+}
+
 musicfox.live, www.musicfox.live {
 	encode gzip zstd
 	root * /srv/musicfox
