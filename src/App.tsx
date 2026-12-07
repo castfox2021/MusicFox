@@ -6,6 +6,7 @@ import {
   TRACKS,
 } from './data/catalog';
 import type {
+  AdConfig,
   Album,
   DetailView,
   MembershipTier,
@@ -37,6 +38,7 @@ import {
   apiCompleteAd,
   apiCreateTrack,
   apiDeleteAccount,
+  apiFetchAdConfig,
   apiFetchMe,
   apiFetchTracks,
   apiGetPlaybackUrls,
@@ -108,6 +110,14 @@ export function App() {
   const [creditedPlayTrackId, setCreditedPlayTrackId] = useState<string | null>(null);
   const [adVisible, setAdVisible] = useState(false);
   const [adSecondsLeft, setAdSecondsLeft] = useState(0);
+  const [adConfig, setAdConfig] = useState<AdConfig>({
+    interstitial_interval_tracks: 8,
+    new_user_ad_free_days: 7,
+    first_social_login_trial_days: 3,
+    interstitial_mode: 'auto',
+    rewarded_ad_fp: 15,
+    interstitial_ad_fp: 5,
+  });
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -119,6 +129,10 @@ export function App() {
 
   // Restore authenticated user session & load live PostgreSQL tracks
   useEffect(() => {
+    void apiFetchAdConfig().then((cfg) => {
+      if (cfg) setAdConfig(cfg);
+    });
+
     void apiFetchMe().then((me) => {
       if (!me) return;
       setUser({
@@ -129,6 +143,8 @@ export function App() {
         foxPoints: me.fox_points,
         adViewsCount: me.ad_views_count,
         creatorEarningsWon: me.creator_earnings_won,
+        createdAt: me.created_at,
+        trialEndsAt: me.trial_ends_at ?? null,
       });
     });
 
@@ -264,8 +280,22 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, currentTrack, currentTime, muted, isExpanded]);
 
-  const triggerAd = () => {
-    if (user.tier === 'premium') return;
+  const isAdExempt = useMemo(() => {
+    if (user.tier === 'premium') return true;
+    if (user.trialEndsAt && new Date(user.trialEndsAt).getTime() > Date.now()) {
+      return true;
+    }
+    if (user.createdAt && adConfig.new_user_ad_free_days > 0) {
+      const elapsedMs = Date.now() - new Date(user.createdAt).getTime();
+      if (elapsedMs < adConfig.new_user_ad_free_days * 86400_000) {
+        return true;
+      }
+    }
+    return false;
+  }, [user.tier, user.trialEndsAt, user.createdAt, adConfig.new_user_ad_free_days]);
+
+  const triggerAd = (optIn = false) => {
+    if (!optIn && (isAdExempt || adConfig.interstitial_mode === 'off')) return;
     setAdVisible(true);
     setAdSecondsLeft(5);
   };
@@ -339,11 +369,11 @@ export function App() {
       });
     }
 
-    if (user.tier !== 'premium') {
+    if (!isAdExempt && adConfig.interstitial_mode !== 'off') {
       const nextCount = playCountSinceAd + 1;
-      if (nextCount >= 3) {
+      if (nextCount >= adConfig.interstitial_interval_tracks) {
         setPlayCountSinceAd(0);
-        triggerAd();
+        triggerAd(false);
       } else {
         setPlayCountSinceAd(nextCount);
       }
@@ -903,7 +933,7 @@ export function App() {
               onPlayTrack={playTrack}
               onOpenUpload={() => setUploadModalOpen(true)}
               onOpenMembership={() => setMembershipModalOpen(true)}
-              onTriggerAdTest={triggerAd}
+              onTriggerAdTest={() => triggerAd(true)}
               onRedeemPoints={handleRedeemPoints}
               onWithdrawCreator={handleWithdrawCreator}
             />
@@ -1022,6 +1052,8 @@ export function App() {
             foxPoints: apiUser.fox_points,
             adViewsCount: apiUser.ad_views_count,
             creatorEarningsWon: apiUser.creator_earnings_won,
+            createdAt: apiUser.created_at,
+            trialEndsAt: apiUser.trial_ends_at ?? null,
           });
           showToast(`${apiUser.display_name}님, 환영합니다!`);
         }}

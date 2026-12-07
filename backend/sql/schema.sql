@@ -14,7 +14,14 @@ CREATE TABLE IF NOT EXISTS users (
   fox_points INTEGER NOT NULL DEFAULT 0 CHECK (fox_points >= 0),
   ad_views_count INTEGER NOT NULL DEFAULT 0,
   creator_earnings_won INTEGER NOT NULL DEFAULT 0,
+  trial_ends_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub

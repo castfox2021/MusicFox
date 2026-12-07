@@ -121,7 +121,14 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
                   </span>
                 </button>
                 <div>
-                  <div className="text-sm font-bold text-white">{user.name}</div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="text-sm font-bold text-white">{user.name}</div>
+                    {user.trialEndsAt && new Date(user.trialEndsAt).getTime() > Date.now() && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#ff4e45]/20 text-[#ff6b63] text-[10px] font-bold">
+                        Premium 무료 체험 중
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-[#aaaaaa] mt-0.5">
                     {uploadingAvatar
                       ? '이미지 업로드 중...'

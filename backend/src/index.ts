@@ -54,6 +54,112 @@ function getApiOrigin(req: express.Request): string {
   return `${proto}://${host}`;
 }
 
+export interface AdConfig {
+  interstitial_interval_tracks: number;
+  new_user_ad_free_days: number;
+  first_social_login_trial_days: number;
+  interstitial_mode: 'auto' | 'rewarded_prompt' | 'off';
+  rewarded_ad_fp: number;
+  interstitial_ad_fp: number;
+}
+
+const DEFAULT_AD_CONFIG: AdConfig = {
+  interstitial_interval_tracks: 8,
+  new_user_ad_free_days: 7,
+  first_social_login_trial_days: 3,
+  interstitial_mode: 'auto',
+  rewarded_ad_fp: 15,
+  interstitial_ad_fp: 5,
+};
+
+async function getAdConfig(): Promise<AdConfig> {
+  try {
+    const res = await pool.query(
+      "SELECT value FROM app_settings WHERE key = 'ad_config' LIMIT 1"
+    );
+    const val = res.rows[0]?.value;
+    if (!val || typeof val !== 'object') return DEFAULT_AD_CONFIG;
+    return {
+      ...DEFAULT_AD_CONFIG,
+      ...val,
+    };
+  } catch {
+    return DEFAULT_AD_CONFIG;
+  }
+}
+
+app.get('/api/config/ads', async (_req, res) => {
+  const config = await getAdConfig();
+  res.json(config);
+});
+
+function requireAdminOrAuth(
+  req: AuthedRequest,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const adminKey = process.env.ADMIN_KEY;
+  if (adminKey && req.headers['x-admin-key'] === adminKey) {
+    next();
+    return;
+  }
+  if (adminKey && req.headers['x-admin-key']) {
+    res.status(403).json({ error: 'Invalid admin key' });
+    return;
+  }
+  requireAuth(req, res, next);
+}
+
+app.get('/api/admin/ads', requireAdminOrAuth, async (_req, res) => {
+  const config = await getAdConfig();
+  res.json(config);
+});
+
+app.put('/api/admin/ads', requireAdminOrAuth, async (req, res) => {
+  const current = await getAdConfig();
+  const body = req.body ?? {};
+  const mode = body.interstitial_mode;
+  const next: AdConfig = {
+    interstitial_interval_tracks: Math.max(
+      1,
+      Math.min(50, Number(body.interstitial_interval_tracks ?? current.interstitial_interval_tracks) || current.interstitial_interval_tracks)
+    ),
+    new_user_ad_free_days: Math.max(
+      0,
+      Math.min(90, Number(body.new_user_ad_free_days ?? current.new_user_ad_free_days) || 0)
+    ),
+    first_social_login_trial_days: Math.max(
+      0,
+      Math.min(30, Number(body.first_social_login_trial_days ?? current.first_social_login_trial_days) || 0)
+    ),
+    interstitial_mode:
+      mode === 'auto' || mode === 'rewarded_prompt' || mode === 'off'
+        ? mode
+        : current.interstitial_mode,
+    rewarded_ad_fp: Math.max(
+      1,
+      Math.min(200, Number(body.rewarded_ad_fp ?? current.rewarded_ad_fp) || current.rewarded_ad_fp)
+    ),
+    interstitial_ad_fp: Math.max(
+      0,
+      Math.min(100, Number(body.interstitial_ad_fp ?? current.interstitial_ad_fp) ?? current.interstitial_ad_fp)
+    ),
+  };
+
+  try {
+    await pool.query(
+      `INSERT INTO app_settings (key, value, updated_at)
+       VALUES ('ad_config', $1::jsonb, NOW())
+       ON CONFLICT (key)
+       DO UPDATE SET value = $1::jsonb, updated_at = NOW()`,
+      [JSON.stringify(next)]
+    );
+    res.json(next);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -150,11 +256,23 @@ async function upsertSocialUser(profile: VerifiedSocialProfile) {
     return updated.rows[0];
   }
 
+  const config = await getAdConfig();
+  const trialDays = Math.max(0, config.first_social_login_trial_days);
   const inserted = await pool.query(
-    `INSERT INTO users (email, auth_provider, provider_sub, display_name, avatar_url)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO users (email, auth_provider, provider_sub, display_name, avatar_url, trial_ends_at)
+     VALUES (
+       $1, $2, $3, $4, $5,
+       CASE WHEN $6::int > 0 THEN NOW() + make_interval(days => $6::int) ELSE NULL END
+     )
      RETURNING ${USER_PUBLIC_COLUMNS}`,
-    [profile.email, profile.provider, profile.sub, profile.displayName, profile.avatarUrl ?? null]
+    [
+      profile.email,
+      profile.provider,
+      profile.sub,
+      profile.displayName,
+      profile.avatarUrl ?? null,
+      trialDays,
+    ]
   );
   return inserted.rows[0];
 }
@@ -708,7 +826,7 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
 });
 
 app.post('/api/ads/complete', optionalAuth, async (req: AuthedRequest, res) => {
-  const { track_id, is_muted, watched_sec } = req.body ?? {};
+  const { track_id, is_muted, watched_sec, ad_type } = req.body ?? {};
   const isLoggedIn = Boolean(req.userId);
 
   if (isLoggedIn) {
@@ -730,9 +848,15 @@ app.post('/api/ads/complete', optionalAuth, async (req: AuthedRequest, res) => {
 
   const client = await pool.connect();
   try {
+    const adConfig = await getAdConfig();
+    const rewardAmount =
+      ad_type === 'interstitial'
+        ? adConfig.interstitial_ad_fp
+        : adConfig.rewarded_ad_fp;
+
     await client.query('BEGIN');
 
-    const listenerRewardFp = isLoggedIn ? 15 : 0;
+    const listenerRewardFp = isLoggedIn ? rewardAmount : 0;
     await client.query(
       `INSERT INTO ad_events (listener_user_id, track_id, ad_revenue_won, listener_reward_fp, creator_share_won, platform_share_won)
        VALUES ($1, $2, 75, $3, 45, 15)`,
@@ -743,18 +867,22 @@ app.post('/api/ads/complete', optionalAuth, async (req: AuthedRequest, res) => {
     if (isLoggedIn) {
       const userRes = await client.query(
         `UPDATE users
-         SET fox_points = fox_points + 15,
+         SET fox_points = fox_points + $2,
              ad_views_count = ad_views_count + 1
          WHERE id = $1
          RETURNING ${USER_PUBLIC_COLUMNS}`,
-        [req.userId]
+        [req.userId, listenerRewardFp]
       );
       updatedUser = userRes.rows[0] ?? null;
 
+      const label =
+        ad_type === 'interstitial'
+          ? `전면 광고 시청 리워드 (+${listenerRewardFp} FP)`
+          : `보상형 광고 시청 리워드 (+${listenerRewardFp} FP)`;
       await client.query(
         `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
-         VALUES ($1, 'listener_ad_reward', 15, '광고 시청 완료 청취 리워드 (+15 FP)')`,
-        [req.userId]
+         VALUES ($1, 'listener_ad_reward', $2, $3)`,
+        [req.userId, listenerRewardFp, label]
       );
     }
 

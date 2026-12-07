@@ -12,7 +12,7 @@ export const pool = new Pool({
 });
 
 export const USER_PUBLIC_COLUMNS =
-  'id, email, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won';
+  'id, email, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won, created_at, trial_ends_at';
 
 export async function migrateSchema(): Promise<void> {
   await pool.query(`
@@ -22,6 +22,14 @@ export async function migrateSchema(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'email';
     ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_sub TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_provider_sub
       ON users (auth_provider, provider_sub)

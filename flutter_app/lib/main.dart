@@ -58,6 +58,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   String? _authToken;
 
   int _playCountSinceInterstitial = 0;
+  AdConfig _adConfig = const AdConfig();
 
   UserAccount _user = const UserAccount(
     displayName: 'FoxCreator',
@@ -71,14 +72,24 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   void initState() {
     super.initState();
     _loadTracks();
+    _loadAdConfig();
     _loadBannerAd();
-    if (_user.tier == MembershipTier.free) {
+    if (!_user.isAdExempt(_adConfig) && _adConfig.interstitialMode != 'off') {
+      AdMobService.loadInterstitialAd();
+    }
+  }
+
+  Future<void> _loadAdConfig() async {
+    final cfg = await _api.fetchAdConfig();
+    if (!mounted) return;
+    setState(() => _adConfig = cfg);
+    if (!_user.isAdExempt(cfg) && cfg.interstitialMode != 'off') {
       AdMobService.loadInterstitialAd();
     }
   }
 
   void _loadBannerAd() {
-    if (_user.tier == MembershipTier.premium) return;
+    if (_user.isAdExempt(_adConfig)) return;
     _bannerAd = AdMobService.createBannerAd(
       onAdLoaded: (_) {
         if (!mounted) return;
@@ -113,17 +124,37 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   Future<void> _playTrack(Track track) async {
+    final adExempt = _user.isAdExempt(_adConfig);
     setState(() {
       _currentTrack = track;
       _isPlaying = true;
-      if (_user.tier == MembershipTier.free) {
+      if (!adExempt && _adConfig.interstitialMode != 'off') {
         _showAdBanner = true;
         _playCountSinceInterstitial += 1;
       }
     });
-    if (_user.tier == MembershipTier.free && _playCountSinceInterstitial >= 3) {
+    if (!adExempt &&
+        _adConfig.interstitialMode != 'off' &&
+        _playCountSinceInterstitial >= _adConfig.interstitialIntervalTracks) {
       _playCountSinceInterstitial = 0;
-      AdMobService.showInterstitialAd(onAdCompleted: _grantAdReward);
+      if (_adConfig.interstitialMode == 'rewarded_prompt') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('광고 보고 +${_adConfig.rewardedAdFp} FP 받으시겠어요?'),
+            action: SnackBarAction(
+              label: '보기',
+              onPressed: _skipAdAndReward,
+            ),
+          ),
+        );
+      } else {
+        AdMobService.showInterstitialAd(
+          onAdCompleted: () => _grantAdReward(
+            adType: 'interstitial',
+            rewardFp: _adConfig.interstitialAdFp,
+          ),
+        );
+      }
     }
     final signedUrl = await _api.getPlaybackAudioUrl(track.id);
     if (signedUrl != null && signedUrl.isNotEmpty) {
@@ -193,23 +224,33 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
 
   Future<void> _skipAdAndReward() async {
     AdMobService.showRewardedAd(
-      onRewardEarned: _grantAdReward,
-      onFallbackComplete: _grantAdReward,
+      onRewardEarned: () => _grantAdReward(
+        adType: 'rewarded',
+        rewardFp: _adConfig.rewardedAdFp,
+      ),
+      onFallbackComplete: () => _grantAdReward(
+        adType: 'rewarded',
+        rewardFp: _adConfig.rewardedAdFp,
+      ),
     );
   }
 
-  Future<void> _grantAdReward() async {
-    await _api.completeAd(_currentTrack.id);
+  Future<void> _grantAdReward({
+    String adType = 'rewarded',
+    int? rewardFp,
+  }) async {
+    final fp = rewardFp ?? _adConfig.rewardedAdFp;
+    await _api.completeAd(_currentTrack.id, adType: adType, jwt: _authToken);
     if (!mounted) return;
     setState(() {
       _showAdBanner = false;
       _user = _user.copyWith(
-        foxPoints: _user.foxPoints + 15,
+        foxPoints: _user.foxPoints + fp,
         adViewsCount: _user.adViewsCount + 1,
       );
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('광고 시청 완료! +15 FP 청취 리워드 적립')),
+      SnackBar(content: Text('광고 시청 완료! +$fp FP 청취 리워드 적립')),
     );
   }
 
@@ -241,6 +282,12 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         creatorEarningsWon:
             (userMap['creator_earnings_won'] as num?)?.toInt() ??
                 _user.creatorEarningsWon,
+        createdAt: userMap['created_at'] != null
+            ? DateTime.tryParse(userMap['created_at'].toString())
+            : _user.createdAt,
+        trialEndsAt: userMap['trial_ends_at'] != null
+            ? DateTime.tryParse(userMap['trial_ends_at'].toString())
+            : _user.trialEndsAt,
       );
     });
   }
@@ -976,6 +1023,16 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                 ),
                 Text('광고 기여 ${_user.adViewsCount}회', style: const TextStyle(color: Colors.white60)),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: _skipAdAndReward,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFBBF24),
+                    foregroundColor: Colors.black,
+                  ),
+                  icon: const Icon(Icons.play_circle_outline, size: 18),
+                  label: Text('보상형 광고 보고 +${_adConfig.rewardedAdFp} FP 받기'),
+                ),
               ],
             ),
           ),

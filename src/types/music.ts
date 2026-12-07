@@ -107,6 +107,15 @@ export type DetailView =
   | { kind: 'artist'; id: string }
   | { kind: 'liked' };
 
+export interface AdConfig {
+  interstitial_interval_tracks: number;
+  new_user_ad_free_days: number;
+  first_social_login_trial_days: number;
+  interstitial_mode: 'auto' | 'rewarded_prompt' | 'off';
+  rewarded_ad_fp: number;
+  interstitial_ad_fp: number;
+}
+
 export interface UserAccount {
   loggedIn: boolean;
   name: string;
@@ -115,4 +124,6 @@ export interface UserAccount {
   foxPoints: number;
   adViewsCount: number;
   creatorEarningsWon: number;
+  createdAt?: string;
+  trialEndsAt?: string | null;
 }

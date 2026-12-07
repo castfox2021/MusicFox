@@ -81,6 +81,38 @@ class TrackComment {
   });
 }
 
+class AdConfig {
+  final int interstitialIntervalTracks;
+  final int newUserAdFreeDays;
+  final int firstSocialLoginTrialDays;
+  final String interstitialMode; // 'auto' | 'rewarded_prompt' | 'off'
+  final int rewardedAdFp;
+  final int interstitialAdFp;
+
+  const AdConfig({
+    this.interstitialIntervalTracks = 8,
+    this.newUserAdFreeDays = 7,
+    this.firstSocialLoginTrialDays = 3,
+    this.interstitialMode = 'auto',
+    this.rewardedAdFp = 15,
+    this.interstitialAdFp = 5,
+  });
+
+  factory AdConfig.fromJson(Map<String, dynamic> json) {
+    return AdConfig(
+      interstitialIntervalTracks:
+          (json['interstitial_interval_tracks'] as num?)?.toInt() ?? 8,
+      newUserAdFreeDays:
+          (json['new_user_ad_free_days'] as num?)?.toInt() ?? 7,
+      firstSocialLoginTrialDays:
+          (json['first_social_login_trial_days'] as num?)?.toInt() ?? 3,
+      interstitialMode: json['interstitial_mode']?.toString() ?? 'auto',
+      rewardedAdFp: (json['rewarded_ad_fp'] as num?)?.toInt() ?? 15,
+      interstitialAdFp: (json['interstitial_ad_fp'] as num?)?.toInt() ?? 5,
+    );
+  }
+}
+
 class UserAccount {
   final String displayName;
   final String? avatarUrl;
@@ -88,6 +120,8 @@ class UserAccount {
   final int foxPoints;
   final int adViewsCount;
   final int creatorEarningsWon;
+  final DateTime? createdAt;
+  final DateTime? trialEndsAt;
 
   const UserAccount({
     required this.displayName,
@@ -96,7 +130,21 @@ class UserAccount {
     required this.foxPoints,
     required this.adViewsCount,
     required this.creatorEarningsWon,
+    this.createdAt,
+    this.trialEndsAt,
   });
+
+  bool isAdExempt(AdConfig config) {
+    if (tier == MembershipTier.premium) return true;
+    final now = DateTime.now();
+    if (trialEndsAt != null && trialEndsAt!.isAfter(now)) return true;
+    if (createdAt != null && config.newUserAdFreeDays > 0) {
+      if (now.difference(createdAt!).inDays < config.newUserAdFreeDays) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   UserAccount copyWith({
     String? displayName,
@@ -106,6 +154,8 @@ class UserAccount {
     int? foxPoints,
     int? adViewsCount,
     int? creatorEarningsWon,
+    DateTime? createdAt,
+    DateTime? trialEndsAt,
   }) {
     return UserAccount(
       displayName: displayName ?? this.displayName,
@@ -114,6 +164,8 @@ class UserAccount {
       foxPoints: foxPoints ?? this.foxPoints,
       adViewsCount: adViewsCount ?? this.adViewsCount,
       creatorEarningsWon: creatorEarningsWon ?? this.creatorEarningsWon,
+      createdAt: createdAt ?? this.createdAt,
+      trialEndsAt: trialEndsAt ?? this.trialEndsAt,
     );
   }
 }

@@ -133,8 +133,8 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                 onClick={onTriggerAdTest}
                 className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white flex items-center gap-1 cursor-pointer"
               >
-                <Tv className="w-3.5 h-3.5" />
-                <span>광고 체험</span>
+                <Tv className="w-3.5 h-3.5 text-[#fbbf24]" />
+                <span>보상형 광고 보고 +15 FP 받기</span>
               </button>
             )}
           </div>

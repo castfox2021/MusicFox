@@ -94,12 +94,31 @@ class MusicFoxApiService {
     return fallbackTracks;
   }
 
-  Future<void> completeAd(String trackId) async {
+  Future<AdConfig> fetchAdConfig() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/config/ads')).timeout(
+            const Duration(seconds: 3),
+          );
+      if (res.statusCode == 200) {
+        return AdConfig.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      }
+    } catch (_) {}
+    return const AdConfig();
+  }
+
+  Future<void> completeAd(
+    String trackId, {
+    String adType = 'rewarded',
+    String? jwt,
+  }) async {
     try {
       await http.post(
         Uri.parse('$baseUrl/ads/complete'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'track_id': trackId}),
+        headers: {
+          'Content-Type': 'application/json',
+          if (jwt != null && jwt.isNotEmpty) 'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({'track_id': trackId, 'ad_type': adType}),
       );
     } catch (_) {}
   }

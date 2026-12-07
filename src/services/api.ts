@@ -49,6 +49,17 @@ export interface ApiUser {
   fox_points: number;
   ad_views_count: number;
   creator_earnings_won: number;
+  created_at?: string;
+  trial_ends_at?: string | null;
+}
+
+export interface ApiAdConfig {
+  interstitial_interval_tracks: number;
+  new_user_ad_free_days: number;
+  first_social_login_trial_days: number;
+  interstitial_mode: 'auto' | 'rewarded_prompt' | 'off';
+  rewarded_ad_fp: number;
+  interstitial_ad_fp: number;
 }
 
 export async function apiRegister(params: {
@@ -137,12 +148,17 @@ export async function apiUpdateMembership(
   });
 }
 
+export async function apiFetchAdConfig(): Promise<ApiAdConfig | null> {
+  return apiFetch<ApiAdConfig>('/config/ads');
+}
+
 export async function apiCompleteAd(
-  trackId?: string
+  trackId?: string,
+  adType: 'rewarded' | 'interstitial' = 'rewarded'
 ): Promise<{ user: ApiUser; reward_fp: number } | null> {
   return apiFetch<{ user: ApiUser; reward_fp: number }>('/ads/complete', {
     method: 'POST',
-    body: JSON.stringify({ track_id: trackId }),
+    body: JSON.stringify({ track_id: trackId, ad_type: adType }),
   });
 }
 
