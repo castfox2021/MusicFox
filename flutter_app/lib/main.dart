@@ -11,6 +11,7 @@ import 'models/music_models.dart';
 import 'services/admob_service.dart';
 import 'services/api_service.dart';
 import 'services/audio_player_service.dart';
+import 'services/iap_service.dart';
 import 'widgets/expanded_player_sheet.dart';
 
 Future<void> main() async {
@@ -55,6 +56,7 @@ class MusicFoxHomePage extends StatefulWidget {
 class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   final MusicFoxApiService _api = MusicFoxApiService();
   final MusicFoxAudioService _audioService = MusicFoxAudioService();
+  final MusicFoxIapService _iapService = MusicFoxIapService();
   int _tabIndex = 0;
   List<Track> _tracks = MusicFoxApiService.fallbackTracks;
   Track _currentTrack = MusicFoxApiService.fallbackTracks.first;
@@ -89,6 +91,28 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     if (!_user.isAdExempt(_adConfig) && _adConfig.interstitialMode != 'off') {
       AdMobService.loadInterstitialAd();
     }
+    _iapService.initialize(
+      onVerifyReceipt: (platform, receiptToken) async {
+        final jwt = _authToken;
+        if (jwt == null || jwt.isEmpty) {
+          return {'ok': false, 'error': '로그인 후 결제를 진행해 주세요.'};
+        }
+        return _api.verifyIap(
+          platform: platform,
+          receiptToken: receiptToken,
+          jwt: jwt,
+        );
+      },
+      onResult: ({required bool success, required String message, Map<String, dynamic>? user}) {
+        if (!mounted) return;
+        if (success && user != null) {
+          _syncUserFromApi(user);
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      },
+    );
   }
 
   Future<File> _authTokenFile() async {
@@ -187,6 +211,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   void dispose() {
     _bannerAd?.dispose();
     AdMobService.disposeInterstitialAd();
+    _iapService.dispose();
     _audioService.dispose();
     super.dispose();
   }
@@ -481,22 +506,47 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                     backgroundColor: const Color(0xFFFF4E45),
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: () {
+                  onPressed: () async {
                     Navigator.pop(ctx);
                     if (_authToken == null) {
                       _openLoginSheet();
                       return;
                     }
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Premium은 결제 완료 시에만 활성화됩니다. (앱 내 결제 스토어 심사 연동 중)'),
-                      ),
-                    );
+                    final err = await _iapService.buyPremium();
+                    if (err != null && mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(err)),
+                      );
+                    }
                   },
                   icon: const Icon(Icons.lock_open_rounded, size: 18),
                   label: Text(
-                    _authToken == null ? '로그인 후 Premium 결제하기' : 'Premium 결제하기 (₩9,900/월)',
+                    _authToken == null
+                        ? '로그인 후 Premium 결제하기'
+                        : Platform.isIOS
+                            ? 'App Store로 Premium 결제 (₩9,900/월)'
+                            : 'Google Play로 Premium 결제 (₩9,900/월)',
                   ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  if (_authToken == null) {
+                    _openLoginSheet();
+                    return;
+                  }
+                  final err = await _iapService.restorePurchases();
+                  if (err != null && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(err)),
+                    );
+                  }
+                },
+                child: const Text(
+                  '이전 구독 구매 내역 복원',
+                  style: TextStyle(color: Color(0xFFAAAAAA), fontSize: 12),
                 ),
               ),
             ],

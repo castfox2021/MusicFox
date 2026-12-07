@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard, Camera, Trash2, AlertTriangle } from 'lucide-react';
 import type { MembershipTier, UserAccount } from '../types/music';
-import { apiCreateCheckout, apiDeleteAvatar, apiUploadAvatar, getAuthToken } from '../services/api';
+import { apiDeleteAvatar, apiUploadAvatar, getAuthToken } from '../services/api';
 
 interface MembershipModalProps {
   isOpen: boolean;
@@ -282,50 +282,20 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!user.loggedIn) {
-                          onSelectTier('free');
-                          onClose();
-                          return;
-                        }
-                        const res = await apiCreateCheckout('toss');
-                        if (res?.checkoutUrl && res.checkoutUrl.startsWith('http')) {
-                          window.open(res.checkoutUrl, '_blank', 'noopener');
-                        } else {
-                          setAvatarError('결제(토스페이먼츠) 모듈 연동 준비 중입니다. 결제 완료 후에만 Premium이 활성화됩니다.');
-                        }
-                      }}
-                      className="py-2 rounded-full bg-gradient-to-r from-[#ff4e45] to-[#b91d73] hover:opacity-95 text-xs font-bold text-white flex items-center justify-center gap-1 cursor-pointer shadow"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>토스페이먼츠 결제</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!user.loggedIn) {
-                          onSelectTier('free');
-                          onClose();
-                          return;
-                        }
-                        const res = await apiCreateCheckout('stripe');
-                        if (res?.checkoutUrl && res.checkoutUrl.startsWith('http')) {
-                          window.open(res.checkoutUrl, '_blank', 'noopener');
-                        } else {
-                          setAvatarError('결제(Stripe) 모듈 연동 준비 중입니다. 결제 완료 후에만 Premium이 활성화됩니다.');
-                        }
-                      }}
-                      className="py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold text-white flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>Stripe 카드 결제</span>
-                    </button>
+                  <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-2 text-xs text-[#dddddd]">
+                    <div className="flex items-center gap-1.5 font-semibold text-white">
+                      <CreditCard className="w-3.5 h-3.5 text-[#ff4e45]" />
+                      <span>Google Play · Apple App Store 정기결제</span>
+                    </div>
+                    <p className="text-[11px] text-[#aaaaaa] leading-relaxed">
+                      Premium 구독 결제는 공식 MusicFox Android(Google Play) 또는 iOS(Apple App Store) 앱에서 안전하게 진행됩니다.
+                    </p>
+                    <p className="text-[11px] text-emerald-300/90">
+                      앱에서 구독 완료 시 동일 계정으로 웹에서도 즉시 Premium 혜택이 자동 적용됩니다.
+                    </p>
                   </div>
                   <p className="text-[11px] text-[#aaaaaa] text-center">
-                    Premium은 결제 완료가 확인된 회원에게만 자동 적용됩니다.
+                    스토어 영수증 검증이 완료된 회원에게만 Premium이 활성화됩니다.
                   </p>
                 </>
               )}

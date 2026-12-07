@@ -460,4 +460,34 @@ class MusicFoxApiService {
     } catch (_) {}
     return null;
   }
+
+  Future<Map<String, dynamic>> verifyIap({
+    required String platform,
+    required String receiptToken,
+    required String jwt,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payments/verify-iap'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({
+          'platform': platform,
+          'receiptToken': receiptToken,
+        }),
+      );
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['ok'] == true) {
+        return {'ok': true, 'user': data['user']};
+      }
+      return {
+        'ok': false,
+        'error': data['error']?.toString() ?? '결제 영수증 검증에 실패했습니다.',
+      };
+    } catch (e) {
+      return {'ok': false, 'error': '네트워크 오류: $e'};
+    }
+  }
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { verifyWebhookHmac } from '../src/payments.js';
 import { signPlaySessionToken, verifyPlaySessionToken } from '../src/auth.js';
+import { parseGooglePlaySubscriptionV2 } from '../src/googlePlay.js';
 import {
   resolveSafeLocalPath,
   signLocalStream,
@@ -71,5 +72,45 @@ describe('Security & Storage Invariants', () => {
       startedAt: recentStart,
     });
     assert.equal(verifyPlaySessionToken(tooFastToken, { trackId: 'trk-1', userId: 'usr-1' }), false);
+  });
+
+  it('parseGooglePlaySubscriptionV2 validates active, expired, and cancelled states', () => {
+    const nowMs = Date.now();
+    const futureIso = new Date(nowMs + 86400_000).toISOString();
+    const pastIso = new Date(nowMs - 86400_000).toISOString();
+
+    const active = parseGooglePlaySubscriptionV2(
+      {
+        subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+        latestOrderId: 'GPA.1234-5678..0',
+        lineItems: [{ expiryTime: futureIso }],
+      },
+      'tok_abc',
+      nowMs
+    );
+    assert.equal(active.active, true);
+    assert.equal(active.externalSubId, 'gp_GPA.1234-5678');
+
+    const expired = parseGooglePlaySubscriptionV2(
+      {
+        subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+        latestOrderId: 'GPA.1234-5678..0',
+        lineItems: [{ expiryTime: pastIso }],
+      },
+      'tok_abc',
+      nowMs
+    );
+    assert.equal(expired.active, false);
+
+    const cancelled = parseGooglePlaySubscriptionV2(
+      {
+        subscriptionState: 'SUBSCRIPTION_STATE_CANCELED',
+        latestOrderId: 'GPA.1234-5678..0',
+        lineItems: [{ expiryTime: futureIso }],
+      },
+      'tok_abc',
+      nowMs
+    );
+    assert.equal(cancelled.active, false);
   });
 });

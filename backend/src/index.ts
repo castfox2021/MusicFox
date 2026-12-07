@@ -25,6 +25,10 @@ import {
   verifyWebhookHmac,
 } from './payments.js';
 import {
+  getGoogleServiceAccountCredentials,
+  verifyGooglePlaySubscription,
+} from './googlePlay.js';
+import {
   buildMediaKey,
   createPresignedUploadUrl,
   createSignedPlaybackUrl,
@@ -1552,9 +1556,27 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
       return;
     }
 
-    res.status(501).json({
-      error: 'Google Play IAP server verification is not configured yet',
+    if (!getGoogleServiceAccountCredentials()) {
+      res.status(501).json({
+        error: 'Google Play IAP verification is not configured (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)',
+      });
+      return;
+    }
+
+    const gpResult = await verifyGooglePlaySubscription({
+      purchaseToken: String(receiptToken),
     });
+    if (!gpResult.active) {
+      res.status(402).json({ error: gpResult.reason ?? 'Invalid Google Play subscription' });
+      return;
+    }
+    const user = await activatePremiumSubscription({
+      userId: req.userId!,
+      provider: 'google_play',
+      externalSubId: gpResult.externalSubId,
+      currentPeriodEnd: gpResult.expiryDate,
+    });
+    res.json({ ok: true, user });
   } catch (err) {
     if (err instanceof SubscriptionConflictError) {
       res.status(err.statusCode).json({ error: err.message });
