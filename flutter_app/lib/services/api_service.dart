@@ -123,14 +123,31 @@ class MusicFoxApiService {
     } catch (_) {}
   }
 
-  Future<void> updateMembership(MembershipTier tier) async {
+  Future<void> updateMembership(MembershipTier tier, {String? jwt}) async {
+    if (jwt == null || jwt.isEmpty) return;
     try {
       await http.patch(
         Uri.parse('$baseUrl/me/membership'),
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
         body: jsonEncode({'membership_tier': tier.name}),
       );
     } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> fetchMe(String jwt) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/auth/me'),
+        headers: {'Authorization': 'Bearer $jwt'},
+      ).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<Map<String, dynamic>?> loginWithGoogle(String idToken) async {

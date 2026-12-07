@@ -276,43 +276,58 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
             </div>
 
             <div className="mt-6 space-y-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectTier('premium');
-                  onClose();
-                }}
-                className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#ff4e45] to-[#b91d73] hover:opacity-95 text-white text-sm font-bold transition-opacity cursor-pointer shadow-lg"
-              >
-                {user.tier === 'premium' ? 'Premium 이용 중' : 'MusicFox Premium 시작하기'}
-              </button>
-              {user.tier !== 'premium' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void apiCreateCheckout('toss');
-                      onSelectTier('premium');
-                      onClose();
-                    }}
-                    className="py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-medium text-white flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <CreditCard className="w-3 h-3" />
-                    <span>토스페이먼츠</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void apiCreateCheckout('stripe');
-                      onSelectTier('premium');
-                      onClose();
-                    }}
-                    className="py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-medium text-white flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <CreditCard className="w-3 h-3" />
-                    <span>Stripe 카드</span>
-                  </button>
+              {user.tier === 'premium' ? (
+                <div className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#ff4e45] to-[#b91d73] text-white text-sm font-bold text-center shadow-lg">
+                  Premium 구독 이용 중
                 </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!user.loggedIn) {
+                          onSelectTier('free');
+                          onClose();
+                          return;
+                        }
+                        const res = await apiCreateCheckout('toss');
+                        if (res?.checkoutUrl && res.checkoutUrl.startsWith('http')) {
+                          window.open(res.checkoutUrl, '_blank', 'noopener');
+                        } else {
+                          setAvatarError('결제(토스페이먼츠) 모듈 연동 준비 중입니다. 결제 완료 후에만 Premium이 활성화됩니다.');
+                        }
+                      }}
+                      className="py-2 rounded-full bg-gradient-to-r from-[#ff4e45] to-[#b91d73] hover:opacity-95 text-xs font-bold text-white flex items-center justify-center gap-1 cursor-pointer shadow"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>토스페이먼츠 결제</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!user.loggedIn) {
+                          onSelectTier('free');
+                          onClose();
+                          return;
+                        }
+                        const res = await apiCreateCheckout('stripe');
+                        if (res?.checkoutUrl && res.checkoutUrl.startsWith('http')) {
+                          window.open(res.checkoutUrl, '_blank', 'noopener');
+                        } else {
+                          setAvatarError('결제(Stripe) 모듈 연동 준비 중입니다. 결제 완료 후에만 Premium이 활성화됩니다.');
+                        }
+                      }}
+                      className="py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold text-white flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Stripe 카드 결제</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#aaaaaa] text-center">
+                    Premium은 결제 완료가 확인된 회원에게만 자동 적용됩니다.
+                  </p>
+                </>
               )}
             </div>
           </div>

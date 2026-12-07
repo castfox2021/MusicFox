@@ -585,14 +585,20 @@ app.get('/api/media/stream', (req, res) => {
 // --- Membership, Tracks, Ads, Ledger ---
 app.patch('/api/me/membership', requireAuth, async (req: AuthedRequest, res) => {
   const tier = req.body?.membership_tier;
-  if (tier !== 'free' && tier !== 'premium') {
-    res.status(400).json({ error: 'membership_tier must be free or premium' });
+  if (tier === 'premium') {
+    res.status(403).json({
+      error: 'Premium upgrade requires a verified payment.',
+    });
+    return;
+  }
+  if (tier !== 'free') {
+    res.status(400).json({ error: 'membership_tier must be free' });
     return;
   }
   try {
     const result = await pool.query(
-      `UPDATE users SET membership_tier = $1 WHERE id = $2 RETURNING ${USER_PUBLIC_COLUMNS}`,
-      [tier, req.userId]
+      `UPDATE users SET membership_tier = 'free' WHERE id = $1 RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [req.userId]
     );
     res.json(result.rows[0]);
   } catch (err) {

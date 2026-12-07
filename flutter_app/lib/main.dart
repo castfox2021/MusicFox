@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'models/music_models.dart';
 import 'services/admob_service.dart';
@@ -73,10 +75,65 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     super.initState();
     _loadTracks();
     _loadAdConfig();
+    _restoreSession();
     _loadBannerAd();
     if (!_user.isAdExempt(_adConfig) && _adConfig.interstitialMode != 'off') {
       AdMobService.loadInterstitialAd();
     }
+  }
+
+  Future<File> _authTokenFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/auth_token.txt');
+  }
+
+  Future<void> _saveAuthToken(String? token) async {
+    try {
+      final f = await _authTokenFile();
+      if (token == null || token.isEmpty) {
+        if (await f.exists()) await f.delete();
+      } else {
+        await f.writeAsString(token);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _restoreSession() async {
+    try {
+      final f = await _authTokenFile();
+      if (!await f.exists()) return;
+      final saved = (await f.readAsString()).trim();
+      if (saved.isEmpty) return;
+      final me = await _api.fetchMe(saved);
+      if (!mounted) return;
+      if (me != null) {
+        setState(() => _authToken = saved);
+        _syncUserFromApi(me);
+      } else {
+        await _saveAuthToken(null);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _logout() async {
+    await _saveAuthToken(null);
+    try {
+      await GoogleSignIn().signOut();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _authToken = null;
+      _user = const UserAccount(
+        displayName: '게스트',
+        tier: MembershipTier.free,
+        foxPoints: 0,
+        adViewsCount: 0,
+        creatorEarningsWon: 0,
+      );
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('로그아웃되었습니다.')),
+    );
   }
 
   Future<void> _loadAdConfig() async {
@@ -254,17 +311,130 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     );
   }
 
-  Future<void> _toggleMembership() async {
-    final nextTier =
-        _user.tier == MembershipTier.free ? MembershipTier.premium : MembershipTier.free;
-    await _api.updateMembership(nextTier);
-    if (!mounted) return;
-    setState(() {
-      _user = _user.copyWith(tier: nextTier);
-      if (nextTier == MembershipTier.premium) {
-        _showAdBanner = false;
-      }
-    });
+  void _openMembershipSheet() {
+    final isPremium = _user.tier == MembershipTier.premium;
+    final isTrialActive =
+        _user.trialEndsAt != null && _user.trialEndsAt!.isAfter(DateTime.now());
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF181818),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.workspace_premium, color: Color(0xFFFF4E45)),
+                const SizedBox(width: 8),
+                const Text(
+                  'MusicFox 멤버십',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isPremium
+                        ? const Color(0xFFFF4E45)
+                        : Colors.white12,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    isPremium
+                        ? 'Premium 이용 중'
+                        : isTrialActive
+                            ? '무료 체험 중'
+                            : '무료 회원',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (isPremium) ...[
+              const Text(
+                '결제된 MusicFox Premium 구독이 활성화되어 있습니다. 모든 광고가 제거됩니다.',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await _api.updateMembership(
+                      MembershipTier.free,
+                      jwt: _authToken,
+                    );
+                    if (!mounted) return;
+                    setState(() {
+                      _user = _user.copyWith(tier: MembershipTier.free);
+                    });
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('무료 회원으로 전환되었습니다.')),
+                    );
+                  },
+                  child: const Text('무료 회원으로 전환'),
+                ),
+              ),
+            ] else ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'MusicFox Premium (₩9,900 / 월)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      '• 모든 광고 완전 제거\n• 구독료 70% 크리에이터 수익 풀 배분\n• 고음질 스트리밍 & 크리에이터 부스트',
+                      style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.5),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF4E45),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    if (_authToken == null) {
+                      _openLoginSheet();
+                      return;
+                    }
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Premium은 결제 완료 시에만 활성화됩니다. (앱 내 결제 스토어 심사 연동 중)'),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.lock_open_rounded, size: 18),
+                  label: Text(
+                    _authToken == null ? '로그인 후 Premium 결제하기' : 'Premium 결제하기 (₩9,900/월)',
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   void _syncUserFromApi(Map<String, dynamic>? userMap) {
@@ -345,18 +515,32 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   Future<void> _signInWithGoogle() async {
     try {
       final account = await GoogleSignIn(scopes: ['email', 'profile']).signIn();
-      final auth = await account?.authentication;
-      if (auth?.idToken != null) {
-        final res = await _api.loginWithGoogle(auth!.idToken!);
-        if (res != null && mounted) {
-          setState(() => _authToken = res['token']?.toString());
-          _syncUserFromApi(res['user'] as Map<String, dynamic>?);
-        }
+      if (account == null) return;
+      final auth = await account.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Google ID 토큰을 가져오지 못했습니다. OAuth 설정을 확인해 주세요.')),
+        );
+        return;
       }
+      final res = await _api.loginWithGoogle(idToken);
+      final token = res?['token']?.toString();
+      if (res == null || token == null || token.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('서버 로그인 검증에 실패했습니다. 잠시 후 다시 시도해 주세요.')),
+        );
+        return;
+      }
+      await _saveAuthToken(token);
       if (!mounted) return;
+      setState(() => _authToken = token);
+      _syncUserFromApi(res['user'] as Map<String, dynamic>?);
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${account?.displayName ?? "Google"} 로그인 완료!')),
+        SnackBar(content: Text('${account.displayName ?? "Google"} 로그인 완료!')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -374,17 +558,30 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           AppleIDAuthorizationScopes.fullName,
         ],
       );
-      if (cred.identityToken != null) {
-        final res = await _api.loginWithApple(
-          cred.identityToken!,
-          displayName: cred.givenName,
+      final idToken = cred.identityToken;
+      if (idToken == null || idToken.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Apple 인증 토큰을 가져오지 못했습니다.')),
         );
-        if (res != null && mounted) {
-          setState(() => _authToken = res['token']?.toString());
-          _syncUserFromApi(res['user'] as Map<String, dynamic>?);
-        }
+        return;
       }
+      final res = await _api.loginWithApple(
+        idToken,
+        displayName: cred.givenName,
+      );
+      final token = res?['token']?.toString();
+      if (res == null || token == null || token.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('서버 Apple 로그인 검증에 실패했습니다.')),
+        );
+        return;
+      }
+      await _saveAuthToken(token);
       if (!mounted) return;
+      setState(() => _authToken = token);
+      _syncUserFromApi(res['user'] as Map<String, dynamic>?);
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${cred.givenName ?? "Apple"} 로그인 완료!')),
@@ -446,6 +643,11 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${_user.tier == MembershipTier.premium ? "Premium" : "무료 회원"} • ${_user.foxPoints} FP',
+                          style: const TextStyle(color: Colors.white60, fontSize: 12),
+                        ),
                         const SizedBox(height: 4),
                         Wrap(
                           spacing: 8,
@@ -485,39 +687,64 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                 ],
               ),
               const Divider(height: 24, color: Colors.white12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _openMembershipSheet();
+                      },
+                      child: const Text('멤버십 관리'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _logout();
+                      },
+                      child: const Text('로그아웃'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ] else ...[
+              const Text(
+                'MusicFox 소셜 로그인',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: _signInWithGoogle,
+                  icon: const Icon(Icons.g_mobiledata, size: 24),
+                  label: const Text('Google로 계속하기'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.black,
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                  ),
+                  onPressed: _signInWithApple,
+                  icon: const Icon(Icons.apple, size: 20),
+                  label: const Text('Apple로 계속하기'),
+                ),
+              ),
+              const SizedBox(height: 14),
             ],
-            const Text(
-              'MusicFox 소셜 로그인',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: _signInWithGoogle,
-                icon: const Icon(Icons.g_mobiledata, size: 24),
-                label: const Text('Google로 계속하기'),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.black,
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white24),
-                ),
-                onPressed: _signInWithApple,
-                icon: const Icon(Icons.apple, size: 20),
-                label: const Text('Apple로 계속하기'),
-              ),
-            ),
-            const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -539,49 +766,51 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   },
                   child: const Text('이용약관', style: TextStyle(fontSize: 12, color: Colors.white60)),
                 ),
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    showDialog(
-                      context: context,
-                      builder: (dCtx) => AlertDialog(
-                        backgroundColor: const Color(0xFF1E1E1E),
-                        title: const Text('계정 삭제(탈퇴)'),
-                        content: const Text('계정을 삭제하면 모든 회원 데이터와 포인트가 즉시 파기됩니다. 계속하시겠습니까?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(dCtx),
-                            child: const Text('취소'),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.pop(dCtx);
-                              final token = _authToken;
-                              if (token != null) {
-                                _api.deleteAccount(token);
-                              }
-                              setState(() {
-                                _authToken = null;
-                                _user = const UserAccount(
-                                  displayName: '게스트',
-                                  tier: MembershipTier.free,
-                                  foxPoints: 0,
-                                  adViewsCount: 0,
-                                  creatorEarningsWon: 0,
+                if (_authToken != null)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      showDialog(
+                        context: context,
+                        builder: (dCtx) => AlertDialog(
+                          backgroundColor: const Color(0xFF1E1E1E),
+                          title: const Text('계정 삭제(탈퇴)'),
+                          content: const Text('계정을 삭제하면 모든 회원 데이터와 포인트가 즉시 파기됩니다. 계속하시겠습니까?'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(dCtx),
+                              child: const Text('취소'),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Navigator.pop(dCtx);
+                                final token = _authToken;
+                                if (token != null) {
+                                  _api.deleteAccount(token);
+                                }
+                                _saveAuthToken(null);
+                                setState(() {
+                                  _authToken = null;
+                                  _user = const UserAccount(
+                                    displayName: '게스트',
+                                    tier: MembershipTier.free,
+                                    foxPoints: 0,
+                                    adViewsCount: 0,
+                                    creatorEarningsWon: 0,
+                                  );
+                                });
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('계정이 삭제되었습니다.')),
                                 );
-                              });
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('계정이 삭제되었습니다.')),
-                              );
-                            },
-                            child: const Text('삭제', style: TextStyle(color: Color(0xFFFF4E45))),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                  child: const Text('계정 탈퇴', style: TextStyle(fontSize: 12, color: Color(0xFFFF6B63))),
-                ),
+                              },
+                              child: const Text('삭제', style: TextStyle(color: Color(0xFFFF4E45))),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: const Text('계정 탈퇴', style: TextStyle(fontSize: 12, color: Color(0xFFFF6B63))),
+                  ),
               ],
             ),
           ],
@@ -744,7 +973,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
             tooltip: 'AI 음악 올리기',
           ),
           TextButton.icon(
-            onPressed: _toggleMembership,
+            onPressed: _openMembershipSheet,
             icon: Icon(
               Icons.workspace_premium,
               size: 16,

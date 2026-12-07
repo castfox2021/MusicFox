@@ -584,14 +584,7 @@ export function App() {
       setUser((prev) => ({ ...prev, loggedIn: true, tier: 'free' }));
       showToast('일반 로그인 회원(광고 포함 + 청취 리워드 적립)으로 전환되었습니다.');
     } else {
-      if (!user.loggedIn) {
-        setAuthModalOpen(true);
-        return;
-      }
-      void apiUpdateMembership('premium');
-      setUser((prev) => ({ ...prev, loggedIn: true, tier: 'premium' }));
-      setAdVisible(false);
-      showToast('MusicFox Premium이 활성화되었습니다! 이제 광고 없이 감상하세요.');
+      showToast('Premium은 결제 완료 시에만 활성화됩니다.');
     }
   };
 
