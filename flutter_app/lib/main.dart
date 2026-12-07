@@ -123,7 +123,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     });
     if (_user.tier == MembershipTier.free && _playCountSinceInterstitial >= 3) {
       _playCountSinceInterstitial = 0;
-      AdMobService.showInterstitialAd(onAdCompleted: _earnAdReward);
+      AdMobService.showInterstitialAd(onAdCompleted: _grantAdReward);
     }
     final signedUrl = await _api.getPlaybackAudioUrl(track.id);
     if (signedUrl != null && signedUrl.isNotEmpty) {

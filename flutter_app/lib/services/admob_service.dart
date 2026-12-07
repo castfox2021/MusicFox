@@ -36,7 +36,7 @@ class AdMobService {
     if (Platform.isIOS) {
       return envIos.isNotEmpty
           ? envIos
-          : 'ca-app-pub-3940256099942544/4411468910';
+          : 'ca-app-pub-2556523632103291/3556683074';
     }
     return '';
   }
