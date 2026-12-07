@@ -74,8 +74,9 @@ class MusicFoxAudioEngine {
     this.currentStep = startStep;
     this.isPlaying = true;
 
-    if (track.audioUrl) {
-      this.htmlAudio = new Audio(track.audioUrl);
+    const mediaSrc = track.audioUrl || track.videoUrl;
+    if (mediaSrc) {
+      this.htmlAudio = new Audio(mediaSrc);
       this.htmlAudio.volume = this.muted ? 0 : this.volume;
       void this.htmlAudio.play();
       return;

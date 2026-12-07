@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -213,23 +214,33 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         );
       }
     }
-    final signedUrl = await _api.getPlaybackAudioUrl(track.id);
-    if (signedUrl != null && signedUrl.isNotEmpty) {
-      await _audioService.playTrack(Track(
+    final urls = await _api.getPlaybackUrls(track.id);
+    final signedAudioUrl = urls?['audioUrl'] ?? urls?['videoUrl'];
+    final signedVideoUrl = urls?['videoUrl'];
+    if (signedAudioUrl != null && signedAudioUrl.isNotEmpty) {
+      final playable = Track(
         id: track.id,
         title: track.title,
         artist: track.artist,
         album: track.album,
         genre: track.genre,
         durationSec: track.durationSec,
+        isAiGenerated: track.isAiGenerated,
         aiTool: track.aiTool,
         aiPrompt: track.aiPrompt,
-        audioUrl: signedUrl,
+        audioUrl: signedAudioUrl,
+        videoUrl: signedVideoUrl,
+        audioKey: track.audioKey,
+        videoKey: track.videoKey,
         rootMidi: track.rootMidi,
         lyrics: track.lyrics,
         accentColor: track.accentColor,
         secondaryColor: track.secondaryColor,
-      ));
+      );
+      if (mounted) {
+        setState(() => _currentTrack = playable);
+      }
+      await _audioService.playTrack(playable);
       return;
     }
     await _audioService.playTrack(track);
@@ -906,6 +917,28 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     final promptCtrl = TextEditingController();
     bool isAiGenerated = true;
     String selectedTool = 'Suno v4';
+    PlatformFile? pickedAudio;
+    PlatformFile? pickedVideo;
+    bool uploading = false;
+
+    String guessMime(String name, String fallback) {
+      final lower = name.toLowerCase();
+      if (lower.endsWith('.mp3')) return 'audio/mpeg';
+      if (lower.endsWith('.wav')) return 'audio/wav';
+      if (lower.endsWith('.m4a') || lower.endsWith('.aac')) return 'audio/mp4';
+      if (lower.endsWith('.flac')) return 'audio/flac';
+      if (lower.endsWith('.ogg')) return 'audio/ogg';
+      if (lower.endsWith('.mp4')) return 'video/mp4';
+      if (lower.endsWith('.mov')) return 'video/quicktime';
+      if (lower.endsWith('.webm')) return 'video/webm';
+      return fallback;
+    }
+
+    Future<List<int>?> readPickedBytes(PlatformFile f) async {
+      if (f.bytes != null) return f.bytes;
+      if (f.path != null) return File(f.path!).readAsBytes();
+      return null;
+    }
 
     showModalBottomSheet(
       context: context,
@@ -949,7 +982,65 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: uploading
+                          ? null
+                          : () async {
+                              final res = await FilePicker.platform.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg'],
+                              );
+                              if (res != null && res.files.isNotEmpty) {
+                                setSheetState(() {
+                                  pickedAudio = res.files.first;
+                                  if (titleCtrl.text.trim().isEmpty) {
+                                    titleCtrl.text = pickedAudio!.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                  }
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.audiotrack, size: 16),
+                      label: Text(
+                        pickedAudio != null ? pickedAudio!.name : '오디오 (MP3/WAV)',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: uploading
+                          ? null
+                          : () async {
+                              final res = await FilePicker.platform.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: ['mp4', 'mov', 'webm'],
+                              );
+                              if (res != null && res.files.isNotEmpty) {
+                                setSheetState(() {
+                                  pickedVideo = res.files.first;
+                                  if (titleCtrl.text.trim().isEmpty) {
+                                    titleCtrl.text = pickedVideo!.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                  }
+                                });
+                              }
+                            },
+                      icon: const Icon(Icons.video_file_outlined, size: 16),
+                      label: Text(
+                        pickedVideo != null ? pickedVideo!.name : '뮤직비디오 (MP4)',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               TextField(
                 controller: titleCtrl,
                 decoration: const InputDecoration(
@@ -975,44 +1066,87 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                     backgroundColor: const Color(0xFFFF4E45),
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: () async {
-                    if (titleCtrl.text.trim().isEmpty) return;
-                    final createdTitle = titleCtrl.text.trim();
-                    final createdPrompt = promptCtrl.text.trim();
-                    final apiCreated = await _api.createTrack(
-                      title: createdTitle,
-                      artist: _user.displayName,
-                      genre: '신스팝',
-                      isAiGenerated: isAiGenerated,
-                      aiTool: selectedTool,
-                      aiPrompt: createdPrompt,
-                      jwt: _authToken,
-                    );
-                    final created = apiCreated ??
-                        Track(
-                          id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
-                          title: createdTitle,
-                          artist: _user.displayName,
-                          album: isAiGenerated
-                              ? 'AI Creator Single'
-                              : 'Original Single',
-                          genre: '신스팝',
-                          durationSec: 185,
-                          aiTool: selectedTool,
-                          aiPrompt: createdPrompt,
-                          accentColor: const Color(0xFFFF4E45),
-                          secondaryColor: const Color(0xFF2B1055),
-                        );
-                    if (!mounted) return;
-                    setState(() {
-                      _tracks = [created, ..._tracks];
-                      _currentTrack = created;
-                      _isPlaying = true;
-                    });
-                    _playTrack(created);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  child: const Text('업로드 & 바로 재생'),
+                  onPressed: uploading
+                      ? null
+                      : () async {
+                          if (titleCtrl.text.trim().isEmpty) return;
+                          setSheetState(() => uploading = true);
+                          String? audioKey;
+                          String? videoKey;
+                          try {
+                            if (_authToken != null && pickedAudio != null) {
+                              final bytes = await readPickedBytes(pickedAudio!);
+                              if (bytes != null) {
+                                audioKey = await _api.uploadMediaBytes(
+                                  fileName: pickedAudio!.name,
+                                  contentType: guessMime(pickedAudio!.name, 'audio/mpeg'),
+                                  mediaKind: 'audio',
+                                  bytes: bytes,
+                                  jwt: _authToken!,
+                                );
+                              }
+                            }
+                            if (_authToken != null && pickedVideo != null) {
+                              final bytes = await readPickedBytes(pickedVideo!);
+                              if (bytes != null) {
+                                videoKey = await _api.uploadMediaBytes(
+                                  fileName: pickedVideo!.name,
+                                  contentType: guessMime(pickedVideo!.name, 'video/mp4'),
+                                  mediaKind: 'video',
+                                  bytes: bytes,
+                                  jwt: _authToken!,
+                                );
+                              }
+                            }
+                          } finally {
+                            if (ctx.mounted) setSheetState(() => uploading = false);
+                          }
+
+                          final createdTitle = titleCtrl.text.trim();
+                          final createdPrompt = promptCtrl.text.trim();
+                          final apiCreated = await _api.createTrack(
+                            title: createdTitle,
+                            artist: _user.displayName,
+                            genre: '신스팝',
+                            isAiGenerated: isAiGenerated,
+                            aiTool: selectedTool,
+                            aiPrompt: createdPrompt,
+                            audioKey: audioKey,
+                            videoKey: videoKey,
+                            jwt: _authToken,
+                          );
+                          final created = apiCreated ??
+                              Track(
+                                id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
+                                title: createdTitle,
+                                artist: _user.displayName,
+                                album: pickedVideo != null && pickedAudio == null
+                                    ? 'Music Video'
+                                    : isAiGenerated
+                                        ? 'AI Creator Single'
+                                        : 'Original Single',
+                                genre: '신스팝',
+                                durationSec: 185,
+                                isAiGenerated: isAiGenerated,
+                                aiTool: selectedTool,
+                                aiPrompt: createdPrompt,
+                                audioUrl: pickedAudio?.path,
+                                videoUrl: pickedVideo?.path,
+                                audioKey: audioKey,
+                                videoKey: videoKey,
+                                accentColor: const Color(0xFFFF4E45),
+                                secondaryColor: const Color(0xFF2B1055),
+                              );
+                          if (!mounted) return;
+                          setState(() {
+                            _tracks = [created, ..._tracks];
+                            _currentTrack = created;
+                            _isPlaying = true;
+                          });
+                          _playTrack(created);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                  child: Text(uploading ? 'R2 업로드 중...' : '업로드 & 바로 재생'),
                 ),
               ),
             ],

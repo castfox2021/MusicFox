@@ -59,11 +59,16 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (mediaMode === 'video' && videoRef.current) {
-      videoRef.current.currentTime = currentTime;
+    if (isOpen && mediaMode === 'video' && currentTrack.videoUrl) {
+      audioEngine.pause();
+      if (videoRef.current) {
+        videoRef.current.currentTime = currentTime;
+      }
+    } else if (isPlaying) {
+      audioEngine.resume(currentTrack);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaMode]);
+  }, [mediaMode, isOpen, currentTrack.id]);
 
   useEffect(() => {
     if (!isOpen) return;

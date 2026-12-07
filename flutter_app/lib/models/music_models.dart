@@ -13,6 +13,9 @@ class Track {
   final String? aiTool;
   final String? aiPrompt;
   final String? audioUrl;
+  final String? videoUrl;
+  final String? audioKey;
+  final String? videoKey;
   final int rootMidi;
   final List<String> lyrics;
   final Color accentColor;
@@ -31,6 +34,9 @@ class Track {
     this.aiTool,
     this.aiPrompt,
     this.audioUrl,
+    this.videoUrl,
+    this.audioKey,
+    this.videoKey,
     this.rootMidi = 57,
     this.lyrics = const [],
     required this.accentColor,
@@ -51,6 +57,9 @@ class Track {
       aiTool: json['ai_tool'],
       aiPrompt: json['ai_prompt'],
       audioUrl: json['audio_url'],
+      videoUrl: json['video_url'],
+      audioKey: json['audio_key'],
+      videoKey: json['video_key'],
       accentColor: _parseColor(json['accent_color'], const Color(0xFFFF4E45)),
       secondaryColor: _parseColor(json['secondary_color'], const Color(0xFF2B1055)),
       earningsWon: (json['earnings_won'] as num?)?.toInt() ?? 0,

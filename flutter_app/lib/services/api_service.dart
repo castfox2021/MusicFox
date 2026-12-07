@@ -267,14 +267,60 @@ class MusicFoxApiService {
     } catch (_) {}
   }
 
-  Future<String?> getPlaybackAudioUrl(String trackId) async {
+  Future<Map<String, String?>?> getPlaybackUrls(String trackId) async {
     try {
       final res = await http
           .get(Uri.parse('$baseUrl/media/play-url/$trackId'))
-          .timeout(const Duration(seconds: 3));
+          .timeout(const Duration(seconds: 4));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
-        return data['audioUrl'] as String?;
+        return {
+          'audioUrl': data['audioUrl'] as String?,
+          'videoUrl': data['videoUrl'] as String?,
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> getPlaybackAudioUrl(String trackId) async {
+    final urls = await getPlaybackUrls(trackId);
+    return urls?['audioUrl'] ?? urls?['videoUrl'];
+  }
+
+  Future<String?> uploadMediaBytes({
+    required String fileName,
+    required String contentType,
+    required String mediaKind, // 'audio' | 'video'
+    required List<int> bytes,
+    required String jwt,
+  }) async {
+    try {
+      final presignRes = await http.post(
+        Uri.parse('$baseUrl/media/upload-url'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({
+          'fileName': fileName,
+          'contentType': contentType,
+          'mediaKind': mediaKind,
+        }),
+      );
+      if (presignRes.statusCode != 200) return null;
+      final data = jsonDecode(presignRes.body) as Map<String, dynamic>;
+      final uploadUrl = data['uploadUrl']?.toString();
+      final key = data['key']?.toString();
+      if (uploadUrl == null || key == null) return null;
+
+      final putRes = await http.put(
+        Uri.parse(uploadUrl),
+        headers: {'Content-Type': contentType},
+        body: bytes,
+      );
+      if (putRes.statusCode >= 200 && putRes.statusCode < 300) {
+        return key;
       }
     } catch (_) {}
     return null;
@@ -287,6 +333,8 @@ class MusicFoxApiService {
     bool isAiGenerated = true,
     String? aiTool,
     String? aiPrompt,
+    String? audioKey,
+    String? videoKey,
     String? jwt,
   }) async {
     if (jwt == null || jwt.isEmpty) return null;
@@ -306,6 +354,8 @@ class MusicFoxApiService {
               ? (aiTool ?? 'Suno v4')
               : (aiTool ?? '오리지널 / 일반 음악'),
           'ai_prompt': aiPrompt ?? '',
+          if (audioKey != null) 'audio_key': audioKey,
+          if (videoKey != null) 'video_key': videoKey,
         }),
       );
       if (res.statusCode == 201) {

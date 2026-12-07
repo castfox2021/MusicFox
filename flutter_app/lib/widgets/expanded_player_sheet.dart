@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
 import '../models/music_models.dart';
 import '../services/api_service.dart';
 import '../services/audio_player_service.dart';
@@ -39,12 +40,63 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
   final MusicFoxApiService _api = MusicFoxApiService();
   List<TrackComment> _comments = [];
   bool _liked = false;
+  bool _videoMode = false;
+  VideoPlayerController? _videoCtrl;
+  String? _resolvedVideoUrl;
+  bool _videoLoading = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _resolvedVideoUrl = widget.track.videoUrl;
     _loadComments();
+    if (_resolvedVideoUrl == null && widget.track.videoKey != null) {
+      _resolveVideoUrl();
+    }
+  }
+
+  Future<void> _resolveVideoUrl() async {
+    final urls = await _api.getPlaybackUrls(widget.track.id);
+    if (!mounted) return;
+    final vUrl = urls?['videoUrl'];
+    if (vUrl != null && vUrl.isNotEmpty) {
+      setState(() => _resolvedVideoUrl = vUrl);
+    }
+  }
+
+  Future<void> _switchMediaMode(bool toVideo) async {
+    if (toVideo == _videoMode) return;
+    if (toVideo) {
+      final url = _resolvedVideoUrl;
+      if (url == null || url.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('이 트랙에는 등록된 뮤직비디오가 없습니다.')),
+        );
+        return;
+      }
+      await widget.audioService.togglePlayPause();
+      setState(() {
+        _videoMode = true;
+        _videoLoading = true;
+      });
+      if (_videoCtrl == null) {
+        final ctrl = VideoPlayerController.networkUrl(Uri.parse(url));
+        _videoCtrl = ctrl;
+        await ctrl.initialize();
+        await ctrl.play();
+      } else {
+        await _videoCtrl!.play();
+      }
+      if (!mounted) return;
+      setState(() => _videoLoading = false);
+    } else {
+      await _videoCtrl?.pause();
+      setState(() => _videoMode = false);
+      if (!widget.audioService.player.playing) {
+        await widget.audioService.togglePlayPause();
+      }
+    }
   }
 
   Future<void> _loadComments() async {
@@ -80,6 +132,7 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
 
   @override
   void dispose() {
+    _videoCtrl?.dispose();
     _tabController.dispose();
     _commentCtrl.dispose();
     super.dispose();
@@ -163,24 +216,113 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
               ),
             ),
 
-            // Artwork + Title
-            Container(
-              width: 170,
-              height: 170,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                gradient: LinearGradient(
-                  colors: [track.accentColor, track.secondaryColor],
+            if (_resolvedVideoUrl != null && _resolvedVideoUrl!.isNotEmpty) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF212121),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: track.accentColor.withValues(alpha: 0.35),
-                    blurRadius: 24,
-                  ),
-                ],
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GestureDetector(
+                      onTap: () => _switchMediaMode(false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: !_videoMode ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          '노래',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: !_videoMode ? Colors.black : Colors.white70,
+                          ),
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => _switchMediaMode(true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: _videoMode ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          '동영상',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: _videoMode ? Colors.black : Colors.white70,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: const Icon(Icons.graphic_eq, size: 72, color: Colors.white),
-            ),
+            ],
+            // Artwork or Video + Title
+            if (_videoMode && _videoCtrl != null && _videoCtrl!.value.isInitialized)
+              GestureDetector(
+                onTap: () {
+                  setState(() {
+                    if (_videoCtrl!.value.isPlaying) {
+                      _videoCtrl!.pause();
+                    } else {
+                      _videoCtrl!.play();
+                    }
+                  });
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    height: 185,
+                    child: AspectRatio(
+                      aspectRatio: _videoCtrl!.value.aspectRatio,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          VideoPlayer(_videoCtrl!),
+                          if (!_videoCtrl!.value.isPlaying)
+                            const CircleAvatar(
+                              backgroundColor: Colors.black54,
+                              child: Icon(Icons.play_arrow, color: Colors.white),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (_videoMode && _videoLoading)
+              const SizedBox(
+                height: 170,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              Container(
+                width: 170,
+                height: 170,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: LinearGradient(
+                    colors: [track.accentColor, track.secondaryColor],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: track.accentColor.withValues(alpha: 0.35),
+                      blurRadius: 24,
+                    ),
+                  ],
+                ),
+                child: const Icon(Icons.graphic_eq, size: 72, color: Colors.white),
+              ),
             const SizedBox(height: 14),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
