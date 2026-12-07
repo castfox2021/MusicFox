@@ -1,4 +1,4 @@
-package live.musicfox.musicfox_app
+package com.castfox.musicfox
 
 import io.flutter.embedding.android.FlutterActivity
 

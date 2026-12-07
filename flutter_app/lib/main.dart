@@ -57,6 +57,8 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   String _selectedGenre = '전체';
   String? _authToken;
 
+  int _playCountSinceInterstitial = 0;
+
   UserAccount _user = const UserAccount(
     displayName: 'FoxCreator',
     tier: MembershipTier.free,
@@ -70,6 +72,9 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     super.initState();
     _loadTracks();
     _loadBannerAd();
+    if (_user.tier == MembershipTier.free) {
+      AdMobService.loadInterstitialAd();
+    }
   }
 
   void _loadBannerAd() {
@@ -93,6 +98,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   @override
   void dispose() {
     _bannerAd?.dispose();
+    AdMobService.disposeInterstitialAd();
     _audioService.dispose();
     super.dispose();
   }
@@ -112,8 +118,13 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       _isPlaying = true;
       if (_user.tier == MembershipTier.free) {
         _showAdBanner = true;
+        _playCountSinceInterstitial += 1;
       }
     });
+    if (_user.tier == MembershipTier.free && _playCountSinceInterstitial >= 3) {
+      _playCountSinceInterstitial = 0;
+      AdMobService.showInterstitialAd(onAdCompleted: _earnAdReward);
+    }
     final signedUrl = await _api.getPlaybackAudioUrl(track.id);
     if (signedUrl != null && signedUrl.isNotEmpty) {
       await _audioService.playTrack(Track(

@@ -24,6 +24,23 @@ class AdMobService {
     return '';
   }
 
+  static String get interstitialAdUnitId {
+    if (kIsWeb) return '';
+    const envAndroid = String.fromEnvironment('ADMOB_ANDROID_INTERSTITIAL_ID');
+    const envIos = String.fromEnvironment('ADMOB_IOS_INTERSTITIAL_ID');
+    if (Platform.isAndroid) {
+      return envAndroid.isNotEmpty
+          ? envAndroid
+          : 'ca-app-pub-2556523632103291/1060888381';
+    }
+    if (Platform.isIOS) {
+      return envIos.isNotEmpty
+          ? envIos
+          : 'ca-app-pub-3940256099942544/4411468910';
+    }
+    return '';
+  }
+
   static String get rewardedAdUnitId {
     if (kIsWeb) return '';
     const envAndroid = String.fromEnvironment('ADMOB_ANDROID_REWARDED_ID');
@@ -89,5 +106,57 @@ class AdMobService {
         onAdFailedToLoad: (_) => onFallbackComplete(),
       ),
     );
+  }
+
+  static InterstitialAd? _interstitialAd;
+  static bool _isLoadingInterstitial = false;
+
+  static void loadInterstitialAd() {
+    final unitId = interstitialAdUnitId;
+    if (unitId.isEmpty || _isLoadingInterstitial || _interstitialAd != null) {
+      return;
+    }
+    _isLoadingInterstitial = true;
+    InterstitialAd.load(
+      adUnitId: unitId,
+      request: const AdRequest(),
+      adLoadCallback: InterstitialAdLoadCallback(
+        onAdLoaded: (ad) {
+          _interstitialAd = ad;
+          _isLoadingInterstitial = false;
+        },
+        onAdFailedToLoad: (_) {
+          _interstitialAd = null;
+          _isLoadingInterstitial = false;
+        },
+      ),
+    );
+  }
+
+  static bool showInterstitialAd({VoidCallback? onAdCompleted}) {
+    final ad = _interstitialAd;
+    if (ad == null) {
+      loadInterstitialAd();
+      return false;
+    }
+    _interstitialAd = null;
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (a) {
+        a.dispose();
+        onAdCompleted?.call();
+        loadInterstitialAd();
+      },
+      onAdFailedToShowFullScreenContent: (a, _) {
+        a.dispose();
+        loadInterstitialAd();
+      },
+    );
+    ad.show();
+    return true;
+  }
+
+  static void disposeInterstitialAd() {
+    _interstitialAd?.dispose();
+    _interstitialAd = null;
   }
 }
