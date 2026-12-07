@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Menu, Search, X, Cast, Upload, Crown, Coins } from 'lucide-react';
 import type { Track, UserAccount } from '../types/music';
 import { Artwork } from './Artwork';
+import { audioEngine } from '../audio/audioEngine';
 
 interface HeaderProps {
   onToggleSidebar: () => void;
@@ -222,7 +223,16 @@ export const Header: React.FC<HeaderProps> = ({
 
         <button
           type="button"
-          onClick={() => onNotify('주변의 Cast 기기를 찾는 중입니다...')}
+          onClick={async () => {
+            const status = await audioEngine.promptCast();
+            if (status === 'opened') {
+              onNotify('외부 Cast 기기 연결이 선택되었습니다.');
+            } else if (status === 'no-media') {
+              onNotify('먼저 음원/뮤직비디오 트랙을 재생한 뒤 Cast를 눌러 주세요.');
+            } else {
+              onNotify('현재 브라우저에서는 Chrome Cast / AirPlay 메뉴를 통해 전송할 수 있습니다.');
+            }
+          }}
           className="p-2 rounded-full hover:bg-white/10 text-white/90 transition-colors cursor-pointer hidden lg:flex"
           title="기기에 전송"
         >

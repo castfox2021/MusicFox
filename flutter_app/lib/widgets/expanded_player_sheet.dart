@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 import '../models/music_models.dart';
 import '../services/api_service.dart';
 import '../services/audio_player_service.dart';
+import '../services/offline_download_service.dart';
 
 class ExpandedPlayerSheet extends StatefulWidget {
   final Track track;
@@ -49,6 +50,8 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
   VideoPlayerController? _videoCtrl;
   String? _resolvedVideoUrl;
   bool _videoLoading = false;
+  bool _isDownloaded = false;
+  bool _downloading = false;
 
   @override
   void initState() {
@@ -57,9 +60,50 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
     _tabController = TabController(length: 3, vsync: this);
     _resolvedVideoUrl = widget.track.videoUrl;
     _loadComments();
+    _checkOffline();
     if (_resolvedVideoUrl == null && widget.track.videoKey != null) {
       _resolveVideoUrl();
     }
+  }
+
+  Future<void> _checkOffline() async {
+    final ok = await OfflineDownloadService.isDownloaded(widget.track.id);
+    if (!mounted) return;
+    setState(() => _isDownloaded = ok);
+  }
+
+  Future<void> _toggleOfflineDownload() async {
+    if (_downloading) return;
+    if (_isDownloaded) {
+      await OfflineDownloadService.removeDownload(widget.track.id);
+      if (!mounted) return;
+      setState(() => _isDownloaded = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('오프라인 저장 파일이 삭제되었습니다.')),
+      );
+      return;
+    }
+
+    setState(() => _downloading = true);
+    String? url = widget.track.audioUrl;
+    if (url == null || url.isEmpty) {
+      url = await _api.getPlaybackAudioUrl(widget.track.id);
+    }
+    final ok = await OfflineDownloadService.downloadTrack(widget.track, url);
+    if (!mounted) return;
+    setState(() {
+      _downloading = false;
+      if (ok) _isDownloaded = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? '"${widget.track.title}" 오프라인 저장 완료! 인터넷 없이도 재생됩니다.'
+              : '오프라인 저장 가능한 음원 URL이 없습니다.',
+        ),
+      ),
+    );
   }
 
   Future<void> _resolveVideoUrl() async {
@@ -194,6 +238,24 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                             Navigator.pop(context);
                           },
                         ),
+                      IconButton(
+                        icon: _downloading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : Icon(
+                                _isDownloaded
+                                    ? Icons.download_done_rounded
+                                    : Icons.download_for_offline_outlined,
+                                color: _isDownloaded
+                                    ? const Color(0xFF4ADE80)
+                                    : Colors.white70,
+                              ),
+                        tooltip: _isDownloaded ? '오프라인 저장됨' : '오프라인 저장',
+                        onPressed: _toggleOfflineDownload,
+                      ),
                       IconButton(
                         icon: const Icon(Icons.flag_outlined, color: Colors.white70),
                         tooltip: '콘텐츠 신고하기',

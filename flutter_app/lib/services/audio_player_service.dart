@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/music_models.dart';
+import 'offline_download_service.dart';
 
 class MusicFoxAudioService {
   final AudioPlayer _player = AudioPlayer();
@@ -32,6 +33,15 @@ class MusicFoxAudioService {
           ? Uri.tryParse(track.thumbnailUrl!)
           : null,
     );
+    final offlinePath = await OfflineDownloadService.getLocalPath(track.id);
+    if (offlinePath != null) {
+      await _player.setAudioSource(
+        AudioSource.file(offlinePath, tag: mediaTag),
+      );
+      await _player.setLoopMode(LoopMode.off);
+      await _player.play();
+      return;
+    }
     if (track.audioUrl != null && track.audioUrl!.isNotEmpty) {
       await _player.setAudioSource(
         AudioSource.uri(Uri.parse(track.audioUrl!), tag: mediaTag),

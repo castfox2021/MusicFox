@@ -37,6 +37,20 @@ class MusicFoxAudioEngine {
     return this.htmlAudio !== null;
   }
 
+  public async promptCast(): Promise<'opened' | 'no-media' | 'unsupported'> {
+    if (!this.htmlAudio) return 'no-media';
+    const remote = (this.htmlAudio as HTMLAudioElement & {
+      remote?: { prompt?: () => Promise<void> };
+    }).remote;
+    if (!remote?.prompt) return 'unsupported';
+    try {
+      await remote.prompt();
+      return 'opened';
+    } catch {
+      return 'unsupported';
+    }
+  }
+
   private ensureContext() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
