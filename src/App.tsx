@@ -1004,6 +1004,10 @@ export function App() {
               playlists={playlists}
               onPlayTrack={playTrack}
               onOpenDetail={handleOpenDetail}
+              onSelectQuery={(rq) => {
+                setSearchQuery(rq);
+                setSubmittedSearch(rq);
+              }}
               onClearSearch={() => {
                 setSubmittedSearch('');
                 setSearchQuery('');

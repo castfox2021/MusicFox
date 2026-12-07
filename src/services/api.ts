@@ -408,3 +408,45 @@ export async function apiRemoveTrackFromPlaylist(
     { method: 'DELETE' }
   );
 }
+
+export async function apiSearchTracks(
+  q: string,
+  opts?: { genre?: string; limit?: number; offset?: number }
+): Promise<{ tracks: ApiTrackRow[]; total: number } | null> {
+  const params = new URLSearchParams();
+  if (q.trim()) params.set('q', q.trim());
+  if (opts?.genre) params.set('genre', opts.genre);
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  if (opts?.offset) params.set('offset', String(opts.offset));
+  return apiFetch<{ tracks: ApiTrackRow[]; total: number }>(
+    `/search?${params.toString()}`
+  );
+}
+
+export async function apiFetchSearchHistory(): Promise<string[]> {
+  if (!getAuthToken()) return [];
+  const res = await apiFetch<{ queries: string[] }>('/me/search-history');
+  return res?.queries ?? [];
+}
+
+export async function apiSaveSearchHistory(query: string): Promise<void> {
+  if (!getAuthToken() || !query.trim()) return;
+  await apiFetch('/me/search-history', {
+    method: 'POST',
+    body: JSON.stringify({ query: query.trim() }),
+  });
+}
+
+export async function apiClearSearchHistory(): Promise<void> {
+  if (!getAuthToken()) return;
+  await apiFetch('/me/search-history', { method: 'DELETE' });
+}
+
+export async function apiFetchRecommendations(): Promise<{
+  preferredGenres: string[];
+  tracks: ApiTrackRow[];
+} | null> {
+  return apiFetch<{ preferredGenres: string[]; tracks: ApiTrackRow[] }>(
+    '/recommendations'
+  );
+}

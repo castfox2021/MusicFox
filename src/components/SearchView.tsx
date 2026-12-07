@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
-import { Play, ArrowLeft, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Play, ArrowLeft, Sparkles, History, Trash2 } from 'lucide-react';
 import type { Album, Artist, DetailView, Playlist, Track } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
+import {
+  apiClearSearchHistory,
+  apiFetchSearchHistory,
+  apiSaveSearchHistory,
+  apiSearchTracks,
+} from '../services/api';
 
 interface SearchViewProps {
   query: string;
@@ -12,6 +18,7 @@ interface SearchViewProps {
   playlists: Playlist[];
   onPlayTrack: (track: Track, queue?: Track[]) => void;
   onOpenDetail: (detail: DetailView) => void;
+  onSelectQuery?: (q: string) => void;
   onClearSearch: () => void;
 }
 
@@ -25,12 +32,42 @@ export const SearchView: React.FC<SearchViewProps> = ({
   playlists,
   onPlayTrack,
   onOpenDetail,
+  onSelectQuery,
   onClearSearch,
 }) => {
   const [filter, setFilter] = useState<SearchFilter>('전체');
+  const [serverIds, setServerIds] = useState<Set<string> | null>(null);
+  const [recentQueries, setRecentQueries] = useState<string[]>([]);
+
+  useEffect(() => {
+    void apiFetchSearchHistory().then(setRecentQueries);
+  }, []);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setServerIds(null);
+      return;
+    }
+    let cancelled = false;
+    void apiSaveSearchHistory(trimmed).then(() =>
+      apiFetchSearchHistory().then((list) => {
+        if (!cancelled) setRecentQueries(list);
+      })
+    );
+    void apiSearchTracks(trimmed, { limit: 30 }).then((res) => {
+      if (cancelled || !res) return;
+      setServerIds(new Set(res.tracks.map((t) => String(t.id))));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
+
   const q = query.trim().toLowerCase();
   const matchedTracks = tracks.filter(
     (t) =>
+      (serverIds && serverIds.has(t.id)) ||
       t.title.toLowerCase().includes(q) ||
       t.artist.toLowerCase().includes(q) ||
       t.album.toLowerCase().includes(q) ||
@@ -69,6 +106,37 @@ export const SearchView: React.FC<SearchViewProps> = ({
           <span>홈으로 돌아가기</span>
         </button>
       </div>
+
+      {/* Recent Search History */}
+      {recentQueries.length > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1 text-xs text-[#aaaaaa]">
+            <History className="w-3.5 h-3.5" />
+            최근 검색:
+          </span>
+          {recentQueries.map((rq) => (
+            <button
+              key={rq}
+              type="button"
+              onClick={() => onSelectQuery?.(rq)}
+              className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-xs text-white/90 cursor-pointer"
+            >
+              {rq}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              void apiClearSearchHistory();
+              setRecentQueries([]);
+            }}
+            className="inline-flex items-center gap-1 text-[11px] text-[#aaaaaa] hover:text-white ml-1 cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+            지우기
+          </button>
+        </div>
+      )}
 
       {/* Filter Chips */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">

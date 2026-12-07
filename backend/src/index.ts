@@ -794,20 +794,165 @@ app.delete('/api/me/playlists/:playlistId', requireAuth, async (req: AuthedReque
   }
 });
 
+async function attachSignedThumbnails(
+  rows: Record<string, unknown>[],
+  origin: string
+) {
+  return Promise.all(
+    rows.map(async (row) => {
+      if (typeof row.thumbnail_key === 'string' && row.thumbnail_key) {
+        const signed = await createSignedPlaybackUrl(row.thumbnail_key, origin);
+        return { ...row, thumbnail_url: signed.url };
+      }
+      return row;
+    })
+  );
+}
+
 app.get('/api/tracks', async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM tracks ORDER BY created_at DESC');
-    const origin = getApiOrigin(req);
-    const rows = await Promise.all(
-      result.rows.map(async (row) => {
-        if (row.thumbnail_key) {
-          const signed = await createSignedPlaybackUrl(row.thumbnail_key, origin);
-          return { ...row, thumbnail_url: signed.url };
-        }
-        return row;
-      })
-    );
+    const rows = await attachSignedThumbnails(result.rows, getApiOrigin(req));
     res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/search', async (req, res) => {
+  const q = String(req.query.q ?? '').trim();
+  const genre = String(req.query.genre ?? '').trim();
+  const limit = Math.max(1, Math.min(50, Number(req.query.limit ?? 20) || 20));
+  const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+
+  try {
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (q) {
+      params.push(`%${q}%`);
+      const idx = params.length;
+      conditions.push(
+        `(title ILIKE $${idx} OR artist ILIKE $${idx} OR album ILIKE $${idx} OR genre ILIKE $${idx} OR COALESCE(ai_prompt, '') ILIKE $${idx} OR COALESCE(ai_tool, '') ILIKE $${idx})`
+      );
+    }
+    if (genre && genre !== '전체') {
+      params.push(genre);
+      conditions.push(`genre = $${params.length}`);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const countRes = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM tracks ${whereClause}`,
+      params
+    );
+
+    const listParams = [...params, limit, offset];
+    const listRes = await pool.query(
+      `SELECT * FROM tracks ${whereClause}
+       ORDER BY plays_count DESC, created_at DESC
+       LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
+      listParams
+    );
+
+    const tracks = await attachSignedThumbnails(listRes.rows, getApiOrigin(req));
+    res.json({
+      tracks,
+      total: countRes.rows[0]?.total ?? 0,
+      limit,
+      offset,
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/me/search-history', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT query
+       FROM (
+         SELECT query, MAX(created_at) AS last_searched
+         FROM user_search_history
+         WHERE user_id = $1
+         GROUP BY query
+       ) t
+       ORDER BY last_searched DESC
+       LIMIT 10`,
+      [req.userId]
+    );
+    res.json({ queries: result.rows.map((r) => String(r.query)) });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/me/search-history', requireAuth, async (req: AuthedRequest, res) => {
+  const query = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 80) : '';
+  if (!query) {
+    res.status(400).json({ error: 'query is required' });
+    return;
+  }
+  try {
+    await pool.query(
+      'INSERT INTO user_search_history (user_id, query) VALUES ($1, $2)',
+      [req.userId, query]
+    );
+    res.status(201).json({ ok: true, query });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete('/api/me/search-history', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query('DELETE FROM user_search_history WHERE user_id = $1', [
+      req.userId,
+    ]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/recommendations', optionalAuth, async (req: AuthedRequest, res) => {
+  try {
+    let preferredGenres: string[] = [];
+    if (req.userId) {
+      const prefRes = await pool.query(
+        `SELECT t.genre, COUNT(*)::int AS weight
+         FROM tracks t
+         WHERE t.id::text IN (
+           SELECT track_id FROM user_likes WHERE user_id = $1
+           UNION
+           SELECT track_id FROM play_events WHERE user_id = $1
+         )
+         GROUP BY t.genre
+         ORDER BY weight DESC
+         LIMIT 3`,
+        [req.userId]
+      );
+      preferredGenres = prefRes.rows.map((r) => String(r.genre));
+    }
+
+    const result =
+      preferredGenres.length > 0
+        ? await pool.query(
+            `SELECT *,
+               CASE WHEN genre = ANY($1::text[]) THEN 1 ELSE 0 END AS pref_score
+             FROM tracks
+             ORDER BY pref_score DESC, plays_count DESC, created_at DESC
+             LIMIT 12`,
+            [preferredGenres]
+          )
+        : await pool.query(
+            `SELECT * FROM tracks
+             ORDER BY plays_count DESC, created_at DESC
+             LIMIT 12`
+          );
+
+    const tracks = await attachSignedThumbnails(result.rows, getApiOrigin(req));
+    res.json({ preferredGenres, tracks });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
