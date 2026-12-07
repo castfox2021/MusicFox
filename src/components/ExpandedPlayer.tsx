@@ -13,6 +13,7 @@ import {
 import type { MediaMode, PlayerTab, Track, TrackComment } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
+import { parseLyricsWithTimestamps } from '../utils/lrc';
 import { audioEngine } from '../audio/audioEngine';
 import { apiGetComments, apiPostComment } from '../services/api';
 
@@ -451,33 +452,42 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                   <span>가사 제공: MusicFox Lyric Sync (소절 클릭 시 이동)</span>
                   <span className="tabular-nums">{formatTime(currentTime)}</span>
                 </div>
-                {currentTrack.lyrics.map((line, i) => {
-                  if (line === '') return <div key={i} className="h-3" />;
-                  const totalLines = Math.max(1, currentTrack.lyrics.length);
-                  const lineStartSec = Math.floor(
-                    (i / totalLines) * currentTrack.durationSec
+                {(() => {
+                  const parsed = parseLyricsWithTimestamps(
+                    currentTrack.lyrics,
+                    currentTrack.durationSec
                   );
-                  const nextLineStartSec = Math.floor(
-                    ((i + 1) / totalLines) * currentTrack.durationSec
-                  );
-                  const isCurrentLine =
-                    currentTime >= lineStartSec && currentTime < nextLineStartSec;
+                  let activeIdx = -1;
+                  for (let idx = 0; idx < parsed.length; idx++) {
+                    if (parsed[idx].text && currentTime >= parsed[idx].timeSec) {
+                      activeIdx = idx;
+                    }
+                  }
+                  return parsed.map((item, i) => {
+                    if (item.text === '') return <div key={i} className="h-3" />;
+                    const isCurrentLine = i === activeIdx;
 
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => onSeek(lineStartSec)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-all cursor-pointer block ${
-                        isCurrentLine
-                          ? 'text-white text-lg md:text-xl font-bold bg-white/10'
-                          : 'text-white/55 hover:text-white/85 text-base md:text-lg font-medium hover:bg-white/5'
-                      }`}
-                    >
-                      {line}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => onSeek(item.timeSec)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-baseline justify-between gap-3 ${
+                          isCurrentLine
+                            ? 'text-white text-lg md:text-xl font-bold bg-white/10'
+                            : 'text-white/55 hover:text-white/85 text-base md:text-lg font-medium hover:bg-white/5'
+                        }`}
+                      >
+                        <span>{item.text}</span>
+                        {item.hasTimestamp && (
+                          <span className="text-[11px] text-[#aaaaaa] tabular-nums shrink-0">
+                            {formatTime(item.timeSec)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  });
+                })()}
               </div>
             )}
 

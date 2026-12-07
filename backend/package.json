@@ -7,6 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
+    "test": "tsx --test tests/*.test.ts",
     "migrate:r2": "tsx src/migrate-to-r2.ts"
   },
   "dependencies": {

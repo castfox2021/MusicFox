@@ -972,6 +972,7 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       video_key,
       thumbnail_key,
       thumbnail_url,
+      lyrics,
       inspired_by_track_id,
     } = req.body ?? {};
     if (!title || !artist || !genre) {
@@ -988,11 +989,14 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
         : isAi
           ? 'AI Creator Single'
           : 'Original Single';
+    const lyricsArr = Array.isArray(lyrics)
+      ? lyrics.map((l) => String(l)).slice(0, 300)
+      : [];
 
     try {
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, media_type, inspired_by_track_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          RETURNING *`,
         [
           req.userId,
@@ -1009,6 +1013,7 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
           video_key ?? null,
           thumbnail_key ?? null,
           thumbnail_url ?? null,
+          lyricsArr,
           mediaType,
           inspired_by_track_id ?? null,
         ]

@@ -100,7 +100,7 @@ export async function createPresignedUploadUrl(params: {
   };
 }
 
-function signLocalStream(key: string, exp: number): string {
+export function signLocalStream(key: string, exp: number): string {
   return crypto
     .createHmac('sha256', SIGNING_SECRET)
     .update(`${key}:${exp}`)

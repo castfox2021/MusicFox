@@ -223,7 +223,10 @@ export function App() {
           ],
           synthType: 'chill',
         },
-        lyrics: [r.ai_prompt || 'AI 크리에이터가 업로드한 오리지널 트랙입니다.'],
+        lyrics:
+          Array.isArray(r.lyrics) && r.lyrics.length > 0
+            ? r.lyrics
+            : [r.ai_prompt || '크리에이터가 업로드한 오리지널 트랙입니다.'],
         isAiGenerated: r.is_ai_generated,
         aiTool: r.ai_tool,
         aiPrompt: r.ai_prompt,
@@ -711,6 +714,7 @@ export function App() {
         audio_key: newTrack.audioKey,
         video_key: newTrack.videoKey,
         thumbnail_key: newTrack.thumbnailKey,
+        lyrics: newTrack.lyrics,
         inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
       });
       if (!created || !created.id) {
