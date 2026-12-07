@@ -31,7 +31,7 @@
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-2556523632103291~9929790780</string>
 	<key>GIDClientID</key>
-	<string>265569865445-ur0scld4fdb61phru9lncllv0iadf8qv.apps.googleusercontent.com</string>
+	<string>265569865445-3hsdd4lt4dpkaudihuflj03rmbf7p53b.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -39,7 +39,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.265569865445-ur0scld4fdb61phru9lncllv0iadf8qv</string>
+				<string>com.googleusercontent.apps.265569865445-3hsdd4lt4dpkaudihuflj03rmbf7p53b</string>
 			</array>
 		</dict>
 	</array>
