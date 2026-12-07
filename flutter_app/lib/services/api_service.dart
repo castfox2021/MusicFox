@@ -231,6 +231,50 @@ class MusicFoxApiService {
     } catch (_) {}
   }
 
+  Future<String?> getPlaybackAudioUrl(String trackId) async {
+    try {
+      final res = await http
+          .get(Uri.parse('$baseUrl/media/play-url/$trackId'))
+          .timeout(const Duration(seconds: 3));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data['audioUrl'] as String?;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Track?> createTrack({
+    required String title,
+    required String artist,
+    required String genre,
+    String? aiTool,
+    String? aiPrompt,
+    String? jwt,
+  }) async {
+    if (jwt == null || jwt.isEmpty) return null;
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/tracks'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({
+          'title': title,
+          'artist': artist,
+          'genre': genre,
+          'ai_tool': aiTool ?? 'Suno v4',
+          'ai_prompt': aiPrompt ?? '',
+        }),
+      );
+      if (res.statusCode == 201) {
+        return Track.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> deleteAccount(String? jwt) async {
     if (jwt == null || jwt.isEmpty) return;
     try {

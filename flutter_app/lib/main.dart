@@ -113,6 +113,25 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         _showAdBanner = true;
       }
     });
+    final signedUrl = await _api.getPlaybackAudioUrl(track.id);
+    if (signedUrl != null && signedUrl.isNotEmpty) {
+      await _audioService.playTrack(Track(
+        id: track.id,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        genre: track.genre,
+        durationSec: track.durationSec,
+        aiTool: track.aiTool,
+        aiPrompt: track.aiPrompt,
+        audioUrl: signedUrl,
+        rootMidi: track.rootMidi,
+        lyrics: track.lyrics,
+        accentColor: track.accentColor,
+        secondaryColor: track.secondaryColor,
+      ));
+      return;
+    }
     await _audioService.playTrack(track);
   }
 
@@ -404,26 +423,39 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   backgroundColor: const Color(0xFFFF4E45),
                   foregroundColor: Colors.white,
                 ),
-                onPressed: () {
+                onPressed: () async {
                   if (titleCtrl.text.trim().isEmpty) return;
-                  final created = Track(
-                    id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
-                    title: titleCtrl.text.trim(),
+                  final createdTitle = titleCtrl.text.trim();
+                  final createdPrompt = promptCtrl.text.trim();
+                  final apiCreated = await _api.createTrack(
+                    title: createdTitle,
                     artist: _user.displayName,
-                    album: 'AI Creator Single',
                     genre: '신스팝',
-                    durationSec: 185,
                     aiTool: selectedTool,
-                    aiPrompt: promptCtrl.text.trim(),
-                    accentColor: const Color(0xFFFF4E45),
-                    secondaryColor: const Color(0xFF2B1055),
+                    aiPrompt: createdPrompt,
+                    jwt: _authToken,
                   );
+                  final created = apiCreated ??
+                      Track(
+                        id: 'trk-mobile-${DateTime.now().millisecondsSinceEpoch}',
+                        title: createdTitle,
+                        artist: _user.displayName,
+                        album: 'AI Creator Single',
+                        genre: '신스팝',
+                        durationSec: 185,
+                        aiTool: selectedTool,
+                        aiPrompt: createdPrompt,
+                        accentColor: const Color(0xFFFF4E45),
+                        secondaryColor: const Color(0xFF2B1055),
+                      );
+                  if (!mounted) return;
                   setState(() {
                     _tracks = [created, ..._tracks];
                     _currentTrack = created;
                     _isPlaying = true;
                   });
-                  Navigator.pop(ctx);
+                  _playTrack(created);
+                  if (ctx.mounted) Navigator.pop(ctx);
                 },
                 child: const Text('업로드 & 바로 재생'),
               ),
@@ -480,11 +512,13 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       body: Column(
         children: [
           Expanded(
-            child: _tabIndex == 2
+            child: _tabIndex == 3
                 ? _buildStudioView()
-                : _tabIndex == 1
+                : _tabIndex == 2
                     ? _buildExploreView()
-                    : _buildHomeView(),
+                    : _tabIndex == 1
+                        ? _buildSamplesView()
+                        : _buildHomeView(),
           ),
           if (_isBannerLoaded && _bannerAd != null && _user.tier == MembershipTier.free)
             SizedBox(
@@ -528,6 +562,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         backgroundColor: const Color(0xFF141414),
         selectedItemColor: Colors.white,
         unselectedItemColor: Colors.white54,
@@ -535,10 +570,108 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         onTap: (i) => setState(() => _tabIndex = i),
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.home), label: '홈'),
+          BottomNavigationBarItem(icon: Icon(Icons.play_circle_outline), label: '샘플'),
           BottomNavigationBarItem(icon: Icon(Icons.explore), label: '둘러보기'),
           BottomNavigationBarItem(icon: Icon(Icons.monetization_on), label: '내 수익'),
         ],
       ),
+    );
+  }
+
+  Widget _buildSamplesView() {
+    final visible = _tracks
+        .where((t) => !_blockedArtists.contains(t.artist))
+        .toList();
+    if (visible.isEmpty) {
+      return const Center(child: Text('표시할 샘플 트랙이 없습니다.'));
+    }
+    return PageView.builder(
+      scrollDirection: Axis.vertical,
+      itemCount: visible.length,
+      onPageChanged: (idx) => _playTrack(visible[idx]),
+      itemBuilder: (ctx, idx) {
+        final track = visible[idx];
+        return Container(
+          margin: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                track.accentColor.withValues(alpha: 0.7),
+                track.secondaryColor,
+                const Color(0xFF07070B),
+              ],
+            ),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Chip(
+                    backgroundColor: Colors.black45,
+                    label: Text(
+                      '샘플 • ${track.aiTool ?? track.genre}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  Text('${idx + 1} / ${visible.length}',
+                      style: const TextStyle(color: Colors.white70)),
+                ],
+              ),
+              Column(
+                children: [
+                  Container(
+                    width: 170,
+                    height: 170,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(
+                        colors: [track.accentColor, track.secondaryColor],
+                      ),
+                    ),
+                    child: const Icon(Icons.graphic_eq, size: 72, color: Colors.white),
+                  ),
+                  const SizedBox(height: 18),
+                  if (track.aiPrompt != null && track.aiPrompt!.isNotEmpty)
+                    Text(
+                      '"${track.aiPrompt}"',
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () => _playTrack(track),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('전체 곡 듣기'),
+                  ),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.title,
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                  Text(track.artist, style: const TextStyle(color: Colors.white70)),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
