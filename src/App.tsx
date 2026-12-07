@@ -70,12 +70,12 @@ export function App() {
   ]);
 
   const [user, setUser] = useState<UserAccount>({
-    loggedIn: true,
-    name: 'FoxCreator',
-    tier: 'free',
-    foxPoints: 320,
-    adViewsCount: 14,
-    creatorEarningsWon: 12400,
+    loggedIn: false,
+    name: '게스트',
+    tier: 'guest',
+    foxPoints: 0,
+    adViewsCount: 0,
+    creatorEarningsWon: 0,
   });
 
   const [queue, setQueue] = useState<Track[]>(TRACKS);
@@ -262,17 +262,18 @@ export function App() {
   const handleCompleteOrSkipAd = () => {
     setAdVisible(false);
     setAdSecondsLeft(0);
+    void apiCompleteAd(currentTrack.id).then((res) => {
+      if (res?.user) {
+        setUser((prev) => ({
+          ...prev,
+          foxPoints: res.user.fox_points,
+          adViewsCount: res.user.ad_views_count,
+          creatorEarningsWon: res.user.creator_earnings_won,
+        }));
+      }
+    });
+
     if (user.loggedIn) {
-      void apiCompleteAd(currentTrack.id).then((res) => {
-        if (res?.user) {
-          setUser((prev) => ({
-            ...prev,
-            foxPoints: res.user.fox_points,
-            adViewsCount: res.user.ad_views_count,
-            creatorEarningsWon: res.user.creator_earnings_won,
-          }));
-        }
-      });
       setUser((prev) => ({
         ...prev,
         foxPoints: prev.foxPoints + 15,
@@ -295,6 +296,8 @@ export function App() {
         );
       }
       showToast('광고 시청 완료! 로그인 청취 리워드 +15 FP가 적립되었습니다.');
+    } else {
+      showToast('비로그인 상태에서는 광고 리워드(FP)가 적립되지 않습니다. 로그인하면 +15 FP를 받을 수 있어요!');
     }
   };
 
@@ -714,7 +717,13 @@ export function App() {
         onNotify={showToast}
         user={user}
         onOpenUpload={() => setUploadModalOpen(true)}
-        onOpenMembership={() => setMembershipModalOpen(true)}
+        onOpenMembership={() => {
+          if (!user.loggedIn) {
+            setAuthModalOpen(true);
+          } else {
+            setMembershipModalOpen(true);
+          }
+        }}
         onOpenStudio={() => handleSelectTab('studio')}
       />
 

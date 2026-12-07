@@ -46,3 +46,20 @@ export function requireAuth(
   req.userEmail = payload.email;
   next();
 }
+
+export function optionalAuth(
+  req: AuthedRequest,
+  _res: express.Response,
+  next: express.NextFunction
+) {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice('Bearer '.length).trim();
+    const payload = verifyAuthToken(token);
+    if (payload) {
+      req.userId = payload.userId;
+      req.userEmail = payload.email;
+    }
+  }
+  next();
+}

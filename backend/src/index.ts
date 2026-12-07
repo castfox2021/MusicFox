@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import express from 'express';
 import cors from 'cors';
 import { pool } from './db.js';
-import { requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
+import { optionalAuth, requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
 import {
   verifyAppleIdToken,
   verifyGoogleIdToken,
@@ -562,47 +562,56 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
   }
 });
 
-app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/ads/complete', optionalAuth, async (req: AuthedRequest, res) => {
   const { track_id, is_muted, watched_sec } = req.body ?? {};
-  try {
-    const check = await checkAdRewardEligibility({
-      userId: req.userId!,
-      isMuted: Boolean(is_muted),
-      watchedSec: watched_sec !== undefined ? Number(watched_sec) : undefined,
-    });
-    if (!check.allowed) {
-      res.status(429).json({ error: check.reason, reward_fp: 0 });
+  const isLoggedIn = Boolean(req.userId);
+
+  if (isLoggedIn) {
+    try {
+      const check = await checkAdRewardEligibility({
+        userId: req.userId!,
+        isMuted: Boolean(is_muted),
+        watchedSec: watched_sec !== undefined ? Number(watched_sec) : undefined,
+      });
+      if (!check.allowed) {
+        res.status(429).json({ error: check.reason, reward_fp: 0 });
+        return;
+      }
+    } catch (err) {
+      res.status(500).json({ error: String(err) });
       return;
     }
-  } catch (err) {
-    res.status(500).json({ error: String(err) });
-    return;
   }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
+    const listenerRewardFp = isLoggedIn ? 15 : 0;
     await client.query(
       `INSERT INTO ad_events (listener_user_id, track_id, ad_revenue_won, listener_reward_fp, creator_share_won, platform_share_won)
-       VALUES ($1, $2, 75, 15, 45, 15)`,
-      [req.userId, track_id ?? null]
+       VALUES ($1, $2, 75, $3, 45, 15)`,
+      [req.userId ?? null, track_id ?? null, listenerRewardFp]
     );
 
-    const userRes = await client.query(
-      `UPDATE users
-       SET fox_points = fox_points + 15,
-           ad_views_count = ad_views_count + 1
-       WHERE id = $1
-       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
-      [req.userId]
-    );
+    let updatedUser = null;
+    if (isLoggedIn) {
+      const userRes = await client.query(
+        `UPDATE users
+         SET fox_points = fox_points + 15,
+             ad_views_count = ad_views_count + 1
+         WHERE id = $1
+         RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+        [req.userId]
+      );
+      updatedUser = userRes.rows[0] ?? null;
 
-    await client.query(
-      `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
-       VALUES ($1, 'listener_ad_reward', 15, '광고 시청 완료 청취 리워드 (+15 FP)')`,
-      [req.userId]
-    );
+      await client.query(
+        `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+         VALUES ($1, 'listener_ad_reward', 15, '광고 시청 완료 청취 리워드 (+15 FP)')`,
+        [req.userId]
+      );
+    }
 
     if (track_id) {
       const trkRes = await client.query(
@@ -630,15 +639,15 @@ app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
 
     await client.query('COMMIT');
     res.json({
-      user: userRes.rows[0],
-      reward_fp: 15,
+      user: updatedUser,
+      reward_fp: listenerRewardFp,
       split: {
         totalAdWon: 75,
-        listenerShareFp: 15,
-        listenerPercent: 20,
+        listenerShareFp: listenerRewardFp,
+        listenerPercent: isLoggedIn ? 20 : 0,
         creatorShareWon: 45,
         creatorPercent: 60,
-        platformPercent: 20,
+        platformPercent: isLoggedIn ? 20 : 40,
       },
     });
   } catch (err) {
