@@ -11,6 +11,7 @@ class ExpandedPlayerSheet extends StatefulWidget {
   final void Function(Track) onSelectTrack;
   final VoidCallback onNext;
   final VoidCallback onPrev;
+  final VoidCallback onTip10Fp;
 
   const ExpandedPlayerSheet({
     super.key,
@@ -20,6 +21,7 @@ class ExpandedPlayerSheet extends StatefulWidget {
     required this.onSelectTrack,
     required this.onNext,
     required this.onPrev,
+    required this.onTip10Fp,
   });
 
   @override
@@ -153,6 +155,17 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
             Text(
               track.artist,
               style: const TextStyle(fontSize: 14, color: Colors.white60),
+            ),
+            const SizedBox(height: 8),
+            ActionChip(
+              backgroundColor: const Color(0xFFF7971E).withValues(alpha: 0.2),
+              side: BorderSide(color: const Color(0xFFF7971E).withValues(alpha: 0.4)),
+              avatar: const Icon(Icons.monetization_on, size: 16, color: Color(0xFFFBBF24)),
+              label: const Text(
+                '+10 FP 응원 후원',
+                style: TextStyle(fontSize: 12, color: Color(0xFFFBBF24), fontWeight: FontWeight.w600),
+              ),
+              onPressed: widget.onTip10Fp,
             ),
 
             // Seek Bar & Transport Controls

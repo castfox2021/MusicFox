@@ -139,6 +139,7 @@ export async function apiCreateTrack(params: {
   ai_prompt?: string;
   audio_key?: string | null;
   video_key?: string | null;
+  inspired_by_track_id?: string | null;
 }): Promise<Record<string, unknown> | null> {
   return apiFetch<Record<string, unknown>>('/tracks', {
     method: 'POST',
@@ -185,11 +186,23 @@ export interface ApiLedgerItem {
     | 'creator_ad_share'
     | 'creator_premium_share'
     | 'creator_day1_play'
+    | 'creator_prompt_royalty'
+    | 'creator_tip'
     | 'creator_withdraw'
     | 'redeem';
   amount_fp_or_won: number;
   description: string;
   created_at: string;
+}
+
+export async function apiTipTrack(
+  trackId: string,
+  amountFp = 10
+): Promise<{ user: ApiUser; tippedFp: number } | null> {
+  return apiFetch(`/tracks/${encodeURIComponent(trackId)}/tip`, {
+    method: 'POST',
+    body: JSON.stringify({ amount_fp: amountFp }),
+  });
 }
 
 export async function apiGetLedger(): Promise<ApiLedgerItem[] | null> {

@@ -7,6 +7,7 @@ import { uploadMediaFile } from '../services/mediaUpload';
 interface UploadAiTrackModalProps {
   isOpen: boolean;
   defaultArtist: string;
+  inspiredByTrack?: Track | null;
   onClose: () => void;
   onUploadTrack: (track: Track) => void;
 }
@@ -25,13 +26,21 @@ const GENRE_SYNTH_MAP: Record<string, Track['audio']['synthType']> = {
 export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   isOpen,
   defaultArtist,
+  inspiredByTrack,
   onClose,
   onUploadTrack,
 }) => {
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState(defaultArtist || 'FoxCreator');
-  const [aiTool, setAiTool] = useState('Suno v4');
-  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiTool, setAiTool] = useState(inspiredByTrack?.aiTool ?? 'Suno v4');
+  const [aiPrompt, setAiPrompt] = useState(inspiredByTrack?.aiPrompt ?? '');
+
+  React.useEffect(() => {
+    if (isOpen && inspiredByTrack) {
+      setAiPrompt(inspiredByTrack.aiPrompt ?? '');
+      setAiTool(inspiredByTrack.aiTool ?? 'Suno v4');
+    }
+  }, [isOpen, inspiredByTrack]);
   const [genre, setGenre] = useState('신스팝');
   const [mood, setMood] = useState<MoodFilter>('휴식');
   const [lyricsText, setLyricsText] = useState('');
@@ -128,6 +137,7 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       isAiGenerated: true,
       aiTool,
       aiPrompt: aiPrompt.trim() || `${genre}, ${mood} mood, created with ${aiTool}`,
+      inspiredByTrackId: inspiredByTrack?.id,
       audioUrl,
       videoUrl,
       audioKey,
@@ -296,6 +306,12 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
               className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-white/40 resize-none"
             />
           </div>
+
+          {inspiredByTrack && (
+            <div className="p-3 rounded-lg bg-[#3ea6ff]/10 border border-[#3ea6ff]/30 text-xs text-[#93c5fd]">
+              <strong>프롬프트 로열티 연결됨:</strong> "{inspiredByTrack.title}" 원작자에게 수익의 10%가 자동 배분됩니다.
+            </div>
+          )}
 
           <div className="p-3 rounded-lg bg-[#f7971e]/10 border border-[#f7971e]/25 text-xs text-[#fbbf24] flex items-center gap-2">
             <Music className="w-4 h-4 shrink-0" />

@@ -55,6 +55,7 @@ export interface Track {
   isAiGenerated?: boolean;
   aiTool?: string;
   aiPrompt?: string;
+  inspiredByTrackId?: string;
   audioUrl?: string;
   videoUrl?: string;
   audioKey?: string | null;

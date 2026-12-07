@@ -38,6 +38,7 @@ import {
   apiFetchMe,
   apiRecordPlay,
   apiRedeemPoints,
+  apiTipTrack,
   apiUpdateMembership,
   apiWithdrawCreatorEarnings,
   setAuthToken,
@@ -98,6 +99,7 @@ export function App() {
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [remixSourceTrack, setRemixSourceTrack] = useState<Track | null>(null);
   const [membershipModalOpen, setMembershipModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
@@ -492,10 +494,36 @@ export function App() {
       ai_prompt: newTrack.aiPrompt,
       audio_key: newTrack.audioKey,
       video_key: newTrack.videoKey,
+      inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
     });
     setTracks((prev) => [newTrack, ...prev]);
     playTrack(newTrack, [newTrack, ...tracks]);
     showToast(`"${newTrack.title}" 업로드 완료! 수익 배분 대상에 등록되었습니다.`);
+  };
+
+  const handleTipTrack = (track: Track) => {
+    if (!user.loggedIn) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (user.foxPoints < 10) {
+      showToast('후원할 Fox Point가 부족합니다 (최소 10 FP 필요).');
+      return;
+    }
+    void apiTipTrack(track.id, 10);
+    setUser((prev) => ({
+      ...prev,
+      foxPoints: prev.foxPoints - 10,
+      creatorEarningsWon: track.uploadedByUser
+        ? prev.creatorEarningsWon + 10
+        : prev.creatorEarningsWon,
+    }));
+    setTracks((prev) =>
+      prev.map((t) =>
+        t.id === track.id ? { ...t, earningsWon: (t.earningsWon ?? 0) + 10 } : t
+      )
+    );
+    showToast(`"${track.title}" 크리에이터에게 +10 FP 응원 후원을 보냈습니다!`);
   };
 
   const handleCopyPrompt = (prompt: string) => {
@@ -693,8 +721,15 @@ export function App() {
               onOpenDetail={handleOpenDetail}
               onToggleLike={toggleLike}
               onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
-              onOpenUpload={() => setUploadModalOpen(true)}
+              onOpenUpload={() => {
+                setRemixSourceTrack(null);
+                setUploadModalOpen(true);
+              }}
               onCopyPrompt={handleCopyPrompt}
+              onRemixPrompt={(track) => {
+                setRemixSourceTrack(track);
+                setUploadModalOpen(true);
+              }}
               onPlayNextInQueue={handlePlayNextInQueue}
               onAddToQueue={handleAddToQueue}
               onShareTrack={handleShareTrack}
@@ -764,6 +799,7 @@ export function App() {
         onMoveQueueItem={handleMoveQueueItem}
         onRemoveFromQueue={handleRemoveFromQueue}
         onOpenArtist={(artistId) => handleOpenDetail({ kind: 'artist', id: artistId })}
+        onTipTrack={handleTipTrack}
       />
 
       <AdBannerBar
@@ -811,7 +847,11 @@ export function App() {
       <UploadAiTrackModal
         isOpen={uploadModalOpen}
         defaultArtist={user.name}
-        onClose={() => setUploadModalOpen(false)}
+        inspiredByTrack={remixSourceTrack}
+        onClose={() => {
+          setUploadModalOpen(false);
+          setRemixSourceTrack(null);
+        }}
         onUploadTrack={handleUploadAiTrack}
       />
 

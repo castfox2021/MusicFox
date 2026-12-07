@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, ListPlus, ThumbsUp, Sparkles, Upload, Copy } from 'lucide-react';
+import { Play, ListPlus, ThumbsUp, Sparkles, Upload, Copy, Wand2 } from 'lucide-react';
 import type { Album, Artist, DetailView, MoodFilter, Playlist, Track } from '../types/music';
 import { MOOD_FILTERS } from '../data/catalog';
 import { Artwork } from './Artwork';
@@ -24,6 +24,7 @@ interface HomeViewProps {
   onAddToPlaylist: (track: Track) => void;
   onOpenUpload: () => void;
   onCopyPrompt: (prompt: string) => void;
+  onRemixPrompt: (track: Track) => void;
   onPlayNextInQueue: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
   onShareTrack: (track: Track) => void;
@@ -48,6 +49,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onAddToPlaylist,
   onOpenUpload,
   onCopyPrompt,
+  onRemixPrompt,
   onPlayNextInQueue,
   onAddToQueue,
   onShareTrack,
@@ -165,14 +167,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           <p className="text-[11px] text-[#d4d4d4] truncate">
                             Prompt: {track.aiPrompt}
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => onCopyPrompt(track.aiPrompt!)}
-                            className="p-1 rounded hover:bg-white/10 text-[#aaaaaa] hover:text-white shrink-0 cursor-pointer"
-                            title="프롬프트 복사"
-                          >
-                            <Copy className="w-3 h-3" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onRemixPrompt(track)}
+                              className="px-2 py-0.5 rounded bg-[#ff4e45]/20 hover:bg-[#ff4e45]/35 text-[10px] font-semibold text-[#ff8a84] inline-flex items-center gap-1 cursor-pointer"
+                              title="이 프롬프트로 새 곡 만들기 (원작자 10% 로열티)"
+                            >
+                              <Wand2 className="w-3 h-3" />
+                              <span>리믹스</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onCopyPrompt(track.aiPrompt!)}
+                              className="p-1 rounded hover:bg-white/10 text-[#aaaaaa] hover:text-white cursor-pointer"
+                              title="프롬프트 복사"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>

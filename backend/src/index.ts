@@ -347,44 +347,46 @@ app.get('/api/tracks', async (_req, res) => {
 });
 
 app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
-  const {
-    title,
-    artist,
-    genre,
-    moods,
-    ai_tool,
-    ai_prompt,
-    audio_url,
-    audio_key,
-    video_key,
-  } = req.body ?? {};
-  if (!title || !artist || !genre) {
-    res.status(400).json({ error: 'title, artist, genre are required' });
-    return;
-  }
+    const {
+      title,
+      artist,
+      genre,
+      moods,
+      ai_tool,
+      ai_prompt,
+      audio_url,
+      audio_key,
+      video_key,
+      inspired_by_track_id,
+    } = req.body ?? {};
+    if (!title || !artist || !genre) {
+      res.status(400).json({ error: 'title, artist, genre are required' });
+      return;
+    }
 
-  const mediaType =
-    audio_key && video_key ? 'both' : video_key ? 'video' : 'audio';
+    const mediaType =
+      audio_key && video_key ? 'both' : video_key ? 'video' : 'audio';
 
-  try {
-    const result = await pool.query(
-      `INSERT INTO tracks (creator_user_id, title, artist, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, media_type)
-       VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, $9, $10, $11)
-       RETURNING *`,
-      [
-        req.userId,
-        title,
-        artist,
-        genre,
-        Array.isArray(moods) && moods.length > 0 ? moods : ['휴식'],
-        ai_tool ?? 'Suno v4',
-        ai_prompt ?? '',
-        audio_url ?? null,
-        audio_key ?? null,
-        video_key ?? null,
-        mediaType,
-      ]
-    );
+    try {
+      const result = await pool.query(
+        `INSERT INTO tracks (creator_user_id, title, artist, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, media_type, inspired_by_track_id)
+         VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7, $8, $9, $10, $11, $12)
+         RETURNING *`,
+        [
+          req.userId,
+          title,
+          artist,
+          genre,
+          Array.isArray(moods) && moods.length > 0 ? moods : ['휴식'],
+          ai_tool ?? 'Suno v4',
+          ai_prompt ?? '',
+          audio_url ?? null,
+          audio_key ?? null,
+          video_key ?? null,
+          mediaType,
+          inspired_by_track_id ?? null,
+        ]
+      );
     res.status(201).json(result.rows[0]);
   } catch (err) {
     res.status(500).json({ error: String(err) });
@@ -426,6 +428,64 @@ app.post('/api/tracks/:trackId/comments', requireAuth, async (req: AuthedRequest
   }
 });
 
+app.post('/api/tracks/:trackId/tip', requireAuth, async (req: AuthedRequest, res) => {
+  const tipFp = Math.max(10, Math.min(1000, Number(req.body?.amount_fp ?? 10)));
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const userRes = await client.query(
+      'SELECT fox_points FROM users WHERE id = $1 FOR UPDATE',
+      [req.userId]
+    );
+    const currentFp = Number(userRes.rows[0]?.fox_points ?? 0);
+    if (currentFp < tipFp) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Not enough Fox Points' });
+      return;
+    }
+
+    const updatedSender = await client.query(
+      `UPDATE users SET fox_points = fox_points - $2 WHERE id = $1
+       RETURNING id, email, display_name, membership_tier, fox_points, ad_views_count, creator_earnings_won`,
+      [req.userId, tipFp]
+    );
+
+    const trkRes = await client.query(
+      `UPDATE tracks SET earnings_won = earnings_won + $2 WHERE id::text = $1
+       RETURNING creator_user_id, title`,
+      [req.params.trackId, tipFp]
+    );
+    const creatorId = trkRes.rows[0]?.creator_user_id;
+    const trackTitle = trkRes.rows[0]?.title ?? 'AI 트랙';
+
+    await client.query(
+      `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+       VALUES ($1, 'redeem', $2, $3)`,
+      [req.userId, -tipFp, `"${trackTitle}" 크리에이터 응원 후원 (-${tipFp} FP)`]
+    );
+
+    if (creatorId) {
+      await client.query(
+        `UPDATE users SET creator_earnings_won = creator_earnings_won + $2 WHERE id = $1`,
+        [creatorId, tipFp]
+      );
+      await client.query(
+        `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+         VALUES ($1, 'creator_tip', $2, $3)`,
+        [creatorId, tipFp, `"${trackTitle}" 팬 FP 응원 후원 (+₩${tipFp})`]
+      );
+    }
+
+    await client.query('COMMIT');
+    res.json({ user: updatedSender.rows[0], tippedFp: tipFp });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
+  }
+});
+
 app.post('/api/tracks/:trackId/play', async (req, res) => {
   const listenedSec = Number(req.body?.listened_sec ?? 0);
   const isMuted = Boolean(req.body?.is_muted ?? false);
@@ -448,11 +508,12 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
          SET plays_count = plays_count + 1,
              earnings_won = earnings_won + $2
          WHERE id::text = $1
-         RETURNING creator_user_id, title`,
+         RETURNING creator_user_id, title, inspired_by_track_id`,
         [req.params.trackId, DAY1_PLAY_REWARD_WON]
       );
       const creatorId = trkRes.rows[0]?.creator_user_id;
       const trackTitle = trkRes.rows[0]?.title ?? 'AI 트랙';
+      const inspiredById = trkRes.rows[0]?.inspired_by_track_id;
       if (creatorId) {
         creatorCreditedWon = DAY1_PLAY_REWARD_WON;
         await client.query(
@@ -464,6 +525,26 @@ app.post('/api/tracks/:trackId/play', async (req, res) => {
            VALUES ($1, 'creator_day1_play', $2, $3)`,
           [creatorId, DAY1_PLAY_REWARD_WON, `"${trackTitle}" Day-1 완청 수익 (+₩${DAY1_PLAY_REWARD_WON})`]
         );
+      }
+
+      // Prompt-to-Earn: 10% secondary royalty (+2 won) to original prompt creator
+      if (inspiredById) {
+        const origRes = await client.query(
+          `SELECT creator_user_id, title FROM tracks WHERE id::text = $1`,
+          [inspiredById]
+        );
+        const origCreatorId = origRes.rows[0]?.creator_user_id;
+        if (origCreatorId) {
+          await client.query(
+            `UPDATE users SET creator_earnings_won = creator_earnings_won + 2 WHERE id = $1`,
+            [origCreatorId]
+          );
+          await client.query(
+            `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+             VALUES ($1, 'creator_prompt_royalty', 2, $2)`,
+            [origCreatorId, `"${trackTitle}" 프롬프트 로열티 10% (+₩2)`]
+          );
+        }
       }
     }
 

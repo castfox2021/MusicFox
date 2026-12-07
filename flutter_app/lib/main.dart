@@ -137,6 +137,15 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         onSelectTrack: (t) => _playTrack(t),
         onNext: _playNext,
         onPrev: _playPrev,
+        onTip10Fp: () {
+          if (_user.foxPoints < 10) return;
+          setState(() {
+            _user = _user.copyWith(foxPoints: _user.foxPoints - 10);
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('"${_currentTrack.title}" 크리에이터에게 +10 FP 후원 완료!')),
+          );
+        },
       ),
     );
   }

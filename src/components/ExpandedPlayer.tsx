@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ArrowDown,
   X,
+  Coins,
 } from 'lucide-react';
 import type { MediaMode, PlayerTab, Track, TrackComment } from '../types/music';
 import { Artwork } from './Artwork';
@@ -30,6 +31,7 @@ interface ExpandedPlayerProps {
   onMoveQueueItem: (index: number, direction: 'up' | 'down') => void;
   onRemoveFromQueue: (trackId: string) => void;
   onOpenArtist: (artistId: string) => void;
+  onTipTrack: (track: Track) => void;
 }
 
 export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
@@ -47,6 +49,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   onMoveQueueItem,
   onRemoveFromQueue,
   onOpenArtist,
+  onTipTrack,
 }) => {
   const [activeTab, setActiveTab] = useState<PlayerTab>('upnext');
   const [mediaMode, setMediaMode] = useState<MediaMode>('song');
@@ -286,9 +289,17 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
                 onOpenArtist(currentTrack.artistId);
                 onClose();
               }}
-              className="text-sm text-[#aaaaaa] hover:text-white hover:underline mt-1 cursor-pointer"
+              className="text-sm text-[#aaaaaa] hover:text-white hover:underline mt-1 cursor-pointer block mx-auto"
             >
               {currentTrack.artist} • {currentTrack.album}
+            </button>
+            <button
+              type="button"
+              onClick={() => onTipTrack(currentTrack)}
+              className="mt-3 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#f7971e]/20 hover:bg-[#f7971e]/30 border border-[#f7971e]/40 text-xs font-semibold text-[#fbbf24] transition-colors cursor-pointer"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span>내 리워드로 +10 FP 응원 후원</span>
             </button>
           </div>
         </div>
