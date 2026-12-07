@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/music_models.dart';
 
@@ -21,8 +22,20 @@ class MusicFoxAudioService {
 
   Future<void> playTrack(Track track) async {
     await init();
+    final mediaTag = MediaItem(
+      id: track.id,
+      album: track.album,
+      title: track.title,
+      artist: track.artist,
+      duration: Duration(seconds: track.durationSec),
+      artUri: track.thumbnailUrl != null && track.thumbnailUrl!.isNotEmpty
+          ? Uri.tryParse(track.thumbnailUrl!)
+          : null,
+    );
     if (track.audioUrl != null && track.audioUrl!.isNotEmpty) {
-      await _player.setUrl(track.audioUrl!);
+      await _player.setAudioSource(
+        AudioSource.uri(Uri.parse(track.audioUrl!), tag: mediaTag),
+      );
       await _player.setLoopMode(LoopMode.off);
       await _player.play();
       return;
@@ -30,7 +43,9 @@ class MusicFoxAudioService {
 
     // Generate a warm 8-second looping synth chord WAV in temp dir so every track plays real audio
     final wavFile = await _ensureSynthWavFile(track.id, track.rootMidi);
-    await _player.setFilePath(wavFile.path);
+    await _player.setAudioSource(
+      AudioSource.file(wavFile.path, tag: mediaTag),
+    );
     await _player.setLoopMode(LoopMode.one);
     await _player.play();
   }

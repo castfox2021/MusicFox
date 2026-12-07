@@ -16,9 +16,9 @@ jobs:
           node-version: 22
       - name: Build Web
         run: npm ci && npm run build
-      - name: Build Backend
+      - name: Test & Build Backend
         working-directory: backend
-        run: npm ci && npm run build
+        run: npm ci && npm test && npm run build
 
   flutter-analyze:
     runs-on: ubuntu-latest

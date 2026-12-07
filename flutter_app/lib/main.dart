@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 import 'models/music_models.dart';
@@ -14,6 +15,11 @@ import 'widgets/expanded_player_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.castfox.musicfox.channel.audio',
+    androidNotificationChannelName: 'MusicFox Audio',
+    androidNotificationOngoing: true,
+  );
   await AdMobService.initialize();
   runApp(const MusicFoxApp());
 }
