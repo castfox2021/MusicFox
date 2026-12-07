@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard, Camera, Trash2 } from 'lucide-react';
+import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard, Camera, Trash2, AlertTriangle } from 'lucide-react';
 import type { MembershipTier, UserAccount } from '../types/music';
 import { apiCreateCheckout, apiDeleteAvatar, apiUploadAvatar, getAuthToken } from '../services/api';
 
@@ -23,6 +23,7 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   if (!isOpen) return null;
 
@@ -329,10 +330,7 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
               {onDeleteAccount && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onDeleteAccount();
-                    onClose();
-                  }}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   className="text-[#ff6b63] hover:underline cursor-pointer"
                 >
                   계정 삭제(탈퇴)
@@ -353,6 +351,49 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
           )}
         </div>
       </div>
+
+      {confirmDeleteOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#212121] rounded-2xl border border-white/15 shadow-2xl p-6">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#ff4e45]/15 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-[#ff4e45]" />
+              </div>
+              <div>
+                <h4 className="text-base font-bold text-white">정말 계정을 삭제하시겠습니까?</h4>
+                <p className="text-xs text-[#cccccc] leading-relaxed mt-1.5">
+                  계정을 삭제하면 보유 중인{' '}
+                  <strong className="text-white">{user.foxPoints.toLocaleString()} FP</strong>와{' '}
+                  크리에이터 수익{' '}
+                  <strong className="text-white">₩{user.creatorEarningsWon.toLocaleString()}</strong>,
+                  프로필 정보가 모두 영구 삭제되며 복구할 수 없습니다.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-white transition-colors cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteOpen(false);
+                  onDeleteAccount?.();
+                  onClose();
+                }}
+                className="px-4 py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-xs font-bold text-white transition-colors cursor-pointer"
+              >
+                영구 삭제
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

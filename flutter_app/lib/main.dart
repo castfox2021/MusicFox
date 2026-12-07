@@ -498,7 +498,12 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                           TextButton(
                             onPressed: () {
                               Navigator.pop(dCtx);
+                              final token = _authToken;
+                              if (token != null) {
+                                _api.deleteAccount(token);
+                              }
                               setState(() {
+                                _authToken = null;
                                 _user = const UserAccount(
                                   displayName: '게스트',
                                   tier: MembershipTier.free,
