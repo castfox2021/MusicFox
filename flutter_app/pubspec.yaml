@@ -10,7 +10,7 @@ dependencies:
   audio_session: ^0.1.25
   flutter:
     sdk: flutter
-  google_mobile_ads: ^5.2.0
+  google_mobile_ads: ^9.2.0
   google_sign_in: ^6.2.2
   http: ^1.2.2
   image_picker: ^1.1.2
