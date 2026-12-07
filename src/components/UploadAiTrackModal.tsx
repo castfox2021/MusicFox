@@ -1,8 +1,31 @@
 import React, { useState } from 'react';
 import { X, Upload, Sparkles, Music, Video, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import type { MoodFilter, Track } from '../types/music';
-import { MOOD_FILTERS } from '../data/catalog';
+import { ALBUMS, ARTISTS, MOOD_FILTERS } from '../data/catalog';
+import { resolveAlbumId, resolveArtistId } from '../utils/catalog';
 import { uploadMediaFile } from '../services/mediaUpload';
+
+function detectMediaDuration(file: File, kind: 'audio' | 'video'): Promise<number | null> {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const el = document.createElement(kind);
+    el.preload = 'metadata';
+    const cleanup = () => {
+      URL.revokeObjectURL(objectUrl);
+      el.remove();
+    };
+    el.onloadedmetadata = () => {
+      const sec = Number.isFinite(el.duration) && el.duration > 0 ? Math.max(1, Math.round(el.duration)) : null;
+      cleanup();
+      resolve(sec);
+    };
+    el.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+    el.src = objectUrl;
+  });
+}
 
 async function extractThumbnailFromVideo(file: File): Promise<File | null> {
   return new Promise((resolve) => {
@@ -113,6 +136,7 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const [thumbnailPreview, setThumbnailPreview] = useState<string | null>(null);
   const [isCustomThumbnail, setIsCustomThumbnail] = useState(false);
   const [extractingThumb, setExtractingThumb] = useState(false);
+  const [detectedDurationSec, setDetectedDurationSec] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
 
   if (!isOpen) return null;
@@ -125,6 +149,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     if (!title) {
       setTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
+    void detectMediaDuration(file, 'audio').then((sec) => {
+      if (sec !== null) setDetectedDurationSec(sec);
+    });
   };
 
   const runExtractFromVideo = async (file: File) => {
@@ -148,6 +175,11 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     setVideoFile(file);
     if (!title) {
       setTitle(file.name.replace(/\.[^/.]+$/, ''));
+    }
+    if (!audioFile) {
+      void detectMediaDuration(file, 'video').then((sec) => {
+        if (sec !== null) setDetectedDurationSec(sec);
+      });
     }
     if (!isCustomThumbnail) {
       void runExtractFromVideo(file);
@@ -201,15 +233,19 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     ];
     const pick = palette[Math.floor(Math.random() * palette.length)];
 
+    const resolvedArtist = artist.trim() || 'FoxCreator';
+    const resolvedAlbum =
+      videoUrl && !audioUrl ? 'Music Video' : isAiGenerated ? 'AI Creator Single' : 'Original Single';
+
     const newTrack: Track = {
       id: `trk-${isAiGenerated ? 'ai' : 'orig'}-${Date.now()}`,
       title: title.trim(),
-      artist: artist.trim() || 'FoxCreator',
-      artistId: 'art-fox-noir',
-      album: videoUrl && !audioUrl ? 'Music Video' : isAiGenerated ? 'AI Creator Single' : 'Original Single',
-      albumId: 'alb-1',
+      artist: resolvedArtist,
+      artistId: resolveArtistId(resolvedArtist, ARTISTS),
+      album: resolvedAlbum,
+      albumId: resolveAlbumId(resolvedArtist, resolvedAlbum, ALBUMS),
       year: 2026,
-      durationSec: 185,
+      durationSec: detectedDurationSec ?? 185,
       plays: '재생 1회 (방금 업로드됨)',
       genre,
       moods: [mood],

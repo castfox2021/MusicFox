@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { verifyWebhookHmac } from '../src/payments.js';
+import { signPlaySessionToken, verifyPlaySessionToken } from '../src/auth.js';
 import {
   resolveSafeLocalPath,
   signLocalStream,
@@ -48,5 +49,27 @@ describe('Security & Storage Invariants', () => {
     assert.throws(() => resolveSafeLocalPath('../../etc/passwd'), /Invalid media key path/);
     const safe = resolveSafeLocalPath('tracks/audio/test.mp3');
     assert.ok(safe.endsWith('tracks/audio/test.mp3'));
+  });
+
+  it('verifyPlaySessionToken enforces elapsed time, trackId, and userId', () => {
+    const oldStart = Date.now() - 30_000;
+    const recentStart = Date.now() - 5_000;
+
+    const validToken = signPlaySessionToken({
+      trackId: 'trk-1',
+      userId: 'usr-1',
+      startedAt: oldStart,
+    });
+    assert.equal(verifyPlaySessionToken(validToken, { trackId: 'trk-1', userId: 'usr-1' }), true);
+    assert.equal(verifyPlaySessionToken(validToken, { trackId: 'trk-2', userId: 'usr-1' }), false);
+    assert.equal(verifyPlaySessionToken(validToken, { trackId: 'trk-1', userId: 'usr-2' }), false);
+    assert.equal(verifyPlaySessionToken('tampered.token.value', { trackId: 'trk-1', userId: 'usr-1' }), false);
+
+    const tooFastToken = signPlaySessionToken({
+      trackId: 'trk-1',
+      userId: 'usr-1',
+      startedAt: recentStart,
+    });
+    assert.equal(verifyPlaySessionToken(tooFastToken, { trackId: 'trk-1', userId: 'usr-1' }), false);
   });
 });

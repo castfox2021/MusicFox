@@ -31,6 +31,46 @@ export function verifyAuthToken(token: string): AuthPayload | null {
   }
 }
 
+export interface PlaySessionPayload {
+  kind: 'play_session';
+  trackId: string;
+  userId: string | null;
+  startedAt: number;
+}
+
+export function signPlaySessionToken(params: {
+  trackId: string;
+  userId: string | null;
+  startedAt?: number;
+}): string {
+  const payload: PlaySessionPayload = {
+    kind: 'play_session',
+    trackId: params.trackId,
+    userId: params.userId,
+    startedAt: params.startedAt ?? Date.now(),
+  };
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '6h' });
+}
+
+export function verifyPlaySessionToken(
+  token: unknown,
+  expected: { trackId: string; userId: string | null; minElapsedMs?: number }
+): boolean {
+  if (typeof token !== 'string' || !token) return false;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as PlaySessionPayload;
+    if (decoded.kind !== 'play_session') return false;
+    if (decoded.trackId !== expected.trackId) return false;
+    if ((decoded.userId ?? null) !== (expected.userId ?? null)) return false;
+    const minElapsed = expected.minElapsedMs ?? 25_000;
+    const elapsed = Date.now() - decoded.startedAt;
+    if (!Number.isFinite(elapsed) || elapsed < minElapsed) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function requireAuth(
   req: AuthedRequest,
   res: express.Response,

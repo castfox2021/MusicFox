@@ -4,7 +4,14 @@ import bcrypt from 'bcryptjs';
 import express from 'express';
 import cors from 'cors';
 import { migrateSchema, pool, USER_PUBLIC_COLUMNS } from './db.js';
-import { optionalAuth, requireAuth, signAuthToken, type AuthedRequest } from './auth.js';
+import {
+  optionalAuth,
+  requireAuth,
+  signAuthToken,
+  signPlaySessionToken,
+  verifyPlaySessionToken,
+  type AuthedRequest,
+} from './auth.js';
 import {
   verifyAppleIdToken,
   verifyGoogleIdToken,
@@ -976,11 +983,18 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       thumbnail_url,
       lyrics,
       inspired_by_track_id,
+      duration_sec,
     } = req.body ?? {};
     if (!title || !artist || !genre) {
       res.status(400).json({ error: 'title, artist, genre are required' });
       return;
     }
+
+    const parsedDuration = Number(duration_sec);
+    const durationSec =
+      Number.isFinite(parsedDuration) && parsedDuration > 0
+        ? Math.min(86400, Math.max(1, Math.round(parsedDuration)))
+        : 185;
 
     const isAi = is_ai_generated !== false;
     const mediaType =
@@ -997,8 +1011,8 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
 
     try {
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING *`,
         [
           req.userId,
@@ -1018,6 +1032,7 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
           lyricsArr,
           mediaType,
           inspired_by_track_id ?? null,
+          durationSec,
         ]
       );
       const created = result.rows[0];
@@ -1127,11 +1142,26 @@ app.post('/api/tracks/:trackId/tip', requireAuth, async (req: AuthedRequest, res
   }
 });
 
+app.post('/api/tracks/:trackId/play-start', optionalAuth, (req: AuthedRequest, res) => {
+  const startedAt = Date.now();
+  const token = signPlaySessionToken({
+    trackId: String(req.params.trackId),
+    userId: req.userId ?? null,
+    startedAt,
+  });
+  res.json({ play_session_token: token, started_at: startedAt });
+});
+
 app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, res) => {
   const rawListened = Number(req.body?.listened_sec ?? 0);
   const listenedSec = Number.isFinite(rawListened) ? Math.max(0, Math.min(3600, rawListened)) : 0;
   const isMuted = Boolean(req.body?.is_muted ?? false);
   const userId = req.userId ?? null;
+  const hasValidSession = verifyPlaySessionToken(req.body?.play_session_token, {
+    trackId: String(req.params.trackId),
+    userId,
+    minElapsedMs: 25_000,
+  });
   const DAY1_PLAY_REWARD_WON = 12;
 
   const client = await pool.connect();
@@ -1161,7 +1191,7 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
 
     let creatorCreditedWon = 0;
 
-    if (userId && listenedSec >= 30 && !isMuted && !withinCooldown) {
+    if (userId && listenedSec >= 30 && !isMuted && !withinCooldown && hasValidSession) {
       const trkRes = await client.query(
         `UPDATE tracks
          SET plays_count = plays_count + 1,

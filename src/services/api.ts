@@ -179,6 +179,7 @@ export async function apiCreateTrack(params: {
   is_ai_generated?: boolean;
   ai_tool?: string;
   ai_prompt?: string;
+  duration_sec?: number;
   audio_key?: string | null;
   video_key?: string | null;
   thumbnail_key?: string | null;
@@ -283,16 +284,27 @@ export async function apiGetLedger(): Promise<ApiLedgerItem[] | null> {
   return apiFetch<ApiLedgerItem[]>('/studio/ledger');
 }
 
+export async function apiStartPlaySession(trackId: string): Promise<{
+  play_session_token: string;
+  started_at: number;
+} | null> {
+  return apiFetch(`/tracks/${encodeURIComponent(trackId)}/play-start`, {
+    method: 'POST',
+  });
+}
+
 export async function apiRecordPlay(params: {
   trackId: string;
   listenedSec: number;
   isMuted: boolean;
+  playSessionToken?: string | null;
 }): Promise<{ ok: boolean; counted: boolean; creatorCreditedWon?: number } | null> {
   return apiFetch(`/tracks/${encodeURIComponent(params.trackId)}/play`, {
     method: 'POST',
     body: JSON.stringify({
       listened_sec: params.listenedSec,
       is_muted: params.isMuted,
+      play_session_token: params.playSessionToken ?? undefined,
     }),
   });
 }

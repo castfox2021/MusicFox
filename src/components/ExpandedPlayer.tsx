@@ -72,12 +72,38 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
       audioEngine.pause();
       if (videoRef.current) {
         videoRef.current.currentTime = currentTime;
+        if (isPlaying) {
+          void videoRef.current.play().catch(() => {});
+        } else {
+          videoRef.current.pause();
+        }
       }
-    } else if (isPlaying) {
-      audioEngine.resume(currentTrack);
+    } else {
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+      }
+      if (isPlaying) {
+        audioEngine.resume(currentTrack);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaMode, isOpen, currentTrack.id]);
+
+  useEffect(() => {
+    if (!isOpen || mediaMode !== 'video' || !currentTrack.videoUrl || !videoRef.current) return;
+    if (isPlaying && videoRef.current.paused) {
+      void videoRef.current.play().catch(() => {});
+    } else if (!isPlaying && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+  }, [isOpen, mediaMode, currentTrack.videoUrl, isPlaying]);
+
+  useEffect(() => {
+    if (!isOpen || mediaMode !== 'video' || !currentTrack.videoUrl || !videoRef.current) return;
+    if (Math.abs(videoRef.current.currentTime - currentTime) > 1.5) {
+      videoRef.current.currentTime = currentTime;
+    }
+  }, [isOpen, mediaMode, currentTrack.videoUrl, currentTime]);
 
   useEffect(() => {
     if (!isOpen) return;

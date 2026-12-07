@@ -46,6 +46,7 @@ import {
   apiFetchTracks,
   apiGetPlaybackUrls,
   apiRecordPlay,
+  apiStartPlaySession,
   apiRedeemPoints,
   apiRemoveTrackFromPlaylist,
   apiReportContent,
@@ -56,6 +57,7 @@ import {
   apiWithdrawCreatorEarnings,
   setAuthToken,
 } from './services/api';
+import { buildDynamicCatalog, resolveAlbumId, resolveArtistId } from './utils/catalog';
 
 export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -133,8 +135,14 @@ export function App() {
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const playRequestIdRef = useRef(0);
+  const playSessionTokenRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | undefined>(undefined);
   currentUserIdRef.current = user.id;
+
+  const { artists: dynamicArtists, albums: dynamicAlbums } = useMemo(
+    () => buildDynamicCatalog(tracks, ARTISTS, ALBUMS),
+    [tracks]
+  );
 
   const clearUserLibrary = () => {
     setLikedIds(new Set());
@@ -195,13 +203,16 @@ export function App() {
 
     void apiFetchTracks().then((rows) => {
       if (!rows || rows.length === 0) return;
-      const mapped: Track[] = rows.map((r) => ({
+      const mapped: Track[] = rows.map((r) => {
+        const artistName = r.artist || 'FoxCreator';
+        const albumTitle = r.album || 'AI Creator Single';
+        return {
         id: String(r.id),
         title: r.title,
-        artist: r.artist,
-        artistId: 'art-fox-noir',
-        album: r.album || 'AI Creator Single',
-        albumId: 'alb-1',
+        artist: artistName,
+        artistId: resolveArtistId(artistName, ARTISTS),
+        album: albumTitle,
+        albumId: resolveAlbumId(artistName, albumTitle, ALBUMS),
         year: 2026,
         durationSec: Number(r.duration_sec) || 195,
         plays: `재생 ${Number(r.plays_count ?? 0).toLocaleString()}회`,
@@ -243,7 +254,8 @@ export function App() {
         ),
         earningsWon: Number(r.earnings_won ?? 0),
         adImpressions: Number(r.ad_impressions ?? 0),
-      }));
+      };
+      });
 
       setTracks((prev) => {
         const existingIds = new Set(prev.map((t) => t.id));
@@ -279,6 +291,7 @@ export function App() {
         trackId: currentTrack.id,
         listenedSec: sec,
         isMuted: muted,
+        playSessionToken: playSessionTokenRef.current,
       });
       if (currentTrack.uploadedByUser) {
         setUser((u) => ({
@@ -435,6 +448,12 @@ export function App() {
     setCreditedPlayTrackId(null);
     setIsPlaying(true);
     setRecentlyPlayedIds((prev) => [track.id, ...prev.filter((id) => id !== track.id)].slice(0, 12));
+    playSessionTokenRef.current = null;
+    void apiStartPlaySession(track.id).then((session) => {
+      if (reqId === playRequestIdRef.current && session?.play_session_token) {
+        playSessionTokenRef.current = session.play_session_token;
+      }
+    });
     if (user.loggedIn && user.id) {
       void apiRecordPlay({ trackId: track.id, listenedSec: 0, isMuted: muted });
     }
@@ -718,6 +737,7 @@ export function App() {
         is_ai_generated: newTrack.isAiGenerated,
         ai_tool: newTrack.aiTool,
         ai_prompt: newTrack.aiPrompt,
+        duration_sec: newTrack.durationSec,
         audio_key: newTrack.audioKey,
         video_key: newTrack.videoKey,
         thumbnail_key: newTrack.thumbnailKey,
@@ -1015,8 +1035,8 @@ export function App() {
             <SearchView
               query={submittedSearch}
               tracks={tracks}
-              albums={ALBUMS}
-              artists={ARTISTS}
+              albums={dynamicAlbums}
+              artists={dynamicArtists}
               playlists={playlists}
               onPlayTrack={playTrack}
               onOpenDetail={handleOpenDetail}
@@ -1033,8 +1053,8 @@ export function App() {
             <DetailViewPage
               detail={activeDetail}
               tracks={tracks}
-              albums={ALBUMS}
-              artists={ARTISTS}
+              albums={dynamicAlbums}
+              artists={dynamicArtists}
               playlists={playlists}
               likedIds={likedIds}
               subscribedArtistIds={subscribedArtistIds}
@@ -1059,8 +1079,8 @@ export function App() {
               onSelectMood={setSelectedMood}
               tracks={visibleTracks}
               recentlyPlayedTracks={recentlyPlayedTracks}
-              albums={ALBUMS}
-              artists={ARTISTS}
+              albums={dynamicAlbums}
+              artists={dynamicArtists}
               playlists={playlists}
               currentTrackId={currentTrack.id}
               isPlaying={isPlaying}
@@ -1088,7 +1108,7 @@ export function App() {
             />
           ) : activeTab === 'explore' ? (
             <ExploreView
-              albums={ALBUMS}
+              albums={dynamicAlbums}
               tracks={tracks}
               onPlayTrack={playTrack}
               onPlayAlbum={handlePlayAlbum}
@@ -1125,8 +1145,8 @@ export function App() {
               playlists={playlists}
               likedTracks={likedTracks}
               recentlyPlayedTracks={recentlyPlayedTracks}
-              savedAlbums={ALBUMS}
-              followedArtists={ARTISTS.filter((a) => subscribedArtistIds.has(a.id))}
+              savedAlbums={dynamicAlbums}
+              followedArtists={dynamicArtists.filter((a) => subscribedArtistIds.has(a.id))}
               onOpenDetail={handleOpenDetail}
               onPlayPlaylist={handlePlayPlaylist}
               onPlayTrack={playTrack}
