@@ -23,9 +23,15 @@ export async function verifyGoogleIdToken(
     name?: string;
     aud?: string;
   };
-  const expectedAud = process.env.GOOGLE_CLIENT_ID;
-  if (expectedAud && data.aud !== expectedAud) {
-    throw new Error('Google ID token audience mismatch');
+  const expectedAudRaw = process.env.GOOGLE_CLIENT_ID;
+  if (expectedAudRaw) {
+    const allowedAudiences = expectedAudRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (allowedAudiences.length > 0 && (!data.aud || !allowedAudiences.includes(data.aud))) {
+      throw new Error('Google ID token audience mismatch');
+    }
   }
   if (!data.sub || !data.email) {
     throw new Error('Google token missing sub or email');
@@ -73,10 +79,15 @@ export async function verifyAppleIdToken(
     format: 'jwk',
   });
 
+  const appleAudRaw = process.env.APPLE_CLIENT_ID;
+  const appleAudiences = appleAudRaw
+    ? appleAudRaw.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+
   const payload = jwt.verify(idToken, publicKey, {
     algorithms: ['RS256'],
     issuer: 'https://appleid.apple.com',
-    audience: process.env.APPLE_CLIENT_ID || undefined,
+    audience: appleAudiences.length > 0 ? (appleAudiences as [string, ...string[]]) : undefined,
   }) as { sub?: string; email?: string };
 
   if (!payload.sub) {
