@@ -112,12 +112,31 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                     track.aiTool != null ? 'AI • ${track.aiTool}' : track.genre,
                     style: const TextStyle(fontSize: 12, color: Colors.white70),
                   ),
-                  IconButton(
-                    icon: Icon(
-                      _liked ? Icons.thumb_up : Icons.thumb_up_outlined,
-                      color: _liked ? const Color(0xFFFF4E45) : Colors.white,
-                    ),
-                    onPressed: () => setState(() => _liked = !_liked),
+                  Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.flag_outlined, color: Colors.white70),
+                        tooltip: '콘텐츠 신고하기',
+                        onPressed: () async {
+                          await _api.reportContent(
+                            targetType: 'track',
+                            targetId: track.id,
+                            reason: 'Reported from iOS/Android app',
+                          );
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('"${track.title}" 신고가 접수되었습니다.')),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          _liked ? Icons.thumb_up : Icons.thumb_up_outlined,
+                          color: _liked ? const Color(0xFFFF4E45) : Colors.white,
+                        ),
+                        onPressed: () => setState(() => _liked = !_liked),
+                      ),
+                    ],
                   ),
                 ],
               ),

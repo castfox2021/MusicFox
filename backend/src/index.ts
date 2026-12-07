@@ -203,6 +203,36 @@ app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+// App Store Guideline 5.1.1(v): In-app Account Deletion
+app.delete('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    await pool.query('DELETE FROM users WHERE id = $1', [req.userId]);
+    res.json({ ok: true, deleted: true });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+// App Store Guideline 1.2: UGC Report (track / comment)
+app.post('/api/reports', optionalAuth, async (req: AuthedRequest, res) => {
+  const { targetType, targetId, reason } = req.body ?? {};
+  if ((targetType !== 'track' && targetType !== 'comment') || !targetId || !reason) {
+    res.status(400).json({ error: 'targetType (track|comment), targetId, and reason are required' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO reports (reporter_user_id, target_type, target_id, reason)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, target_type, target_id, created_at`,
+      [req.userId ?? null, targetType, String(targetId), String(reason).slice(0, 500)]
+    );
+    res.status(201).json({ ok: true, report: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 // --- Media Upload & 6-hour Signed Playback ---
 app.post('/api/media/upload-url', requireAuth, async (req: AuthedRequest, res) => {
   const { fileName, contentType, mediaKind } = req.body ?? {};

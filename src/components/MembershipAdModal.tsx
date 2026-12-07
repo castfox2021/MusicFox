@@ -8,6 +8,7 @@ interface MembershipModalProps {
   user: UserAccount;
   onClose: () => void;
   onSelectTier: (tier: MembershipTier) => void;
+  onDeleteAccount?: () => void;
 }
 
 export const MembershipModal: React.FC<MembershipModalProps> = ({
@@ -15,6 +16,7 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
   user,
   onClose,
   onSelectTier,
+  onDeleteAccount,
 }) => {
   if (!isOpen) return null;
 
@@ -184,16 +186,30 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
             비로그인 상태에서는 청취 리워드(FP)가 적립되지 않습니다.
           </span>
           {user.loggedIn ? (
-            <button
-              type="button"
-              onClick={() => {
-                onSelectTier('guest');
-                onClose();
-              }}
-              className="text-[#aaaaaa] hover:text-white underline cursor-pointer"
-            >
-              로그아웃 (비회원 테스트)
-            </button>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTier('guest');
+                  onClose();
+                }}
+                className="text-[#aaaaaa] hover:text-white underline cursor-pointer"
+              >
+                로그아웃
+              </button>
+              {onDeleteAccount && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteAccount();
+                    onClose();
+                  }}
+                  className="text-[#ff6b63] hover:underline cursor-pointer"
+                >
+                  계정 삭제(탈퇴)
+                </button>
+              )}
+            </div>
           ) : (
             <button
               type="button"

@@ -26,6 +26,7 @@ interface DetailViewPageProps {
   onPlayNextInQueue: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
   onShareTrack: (track: Track) => void;
+  onReportTrack?: (track: Track) => void;
 }
 
 export const DetailViewPage: React.FC<DetailViewPageProps> = ({
@@ -49,6 +50,7 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
   onPlayNextInQueue,
   onAddToQueue,
   onShareTrack,
+  onReportTrack,
 }) => {
   let title = '';
   let subtitle = '';
@@ -274,6 +276,7 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
                       onAddToQueue={onAddToQueue}
                       onAddToPlaylist={onAddToPlaylist}
                       onShare={onShareTrack}
+                      onReport={onReportTrack}
                     />
                     {editablePlaylistId && (
                       <button

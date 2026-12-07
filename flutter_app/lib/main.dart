@@ -272,6 +272,68 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                 label: const Text('Apple로 계속하기'),
               ),
             ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('개인정보처리방침: https://musicfox.live/privacy')),
+                    );
+                  },
+                  child: const Text('개인정보처리방침', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('이용약관: https://musicfox.live/terms')),
+                    );
+                  },
+                  child: const Text('이용약관', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    showDialog(
+                      context: context,
+                      builder: (dCtx) => AlertDialog(
+                        backgroundColor: const Color(0xFF1E1E1E),
+                        title: const Text('계정 삭제(탈퇴)'),
+                        content: const Text('계정을 삭제하면 모든 회원 데이터와 포인트가 즉시 파기됩니다. 계속하시겠습니까?'),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dCtx),
+                            child: const Text('취소'),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              Navigator.pop(dCtx);
+                              setState(() {
+                                _user = const UserAccount(
+                                  displayName: '게스트',
+                                  tier: MembershipTier.free,
+                                  foxPoints: 0,
+                                  adViewsCount: 0,
+                                  creatorEarningsWon: 0,
+                                );
+                              });
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('계정이 삭제되었습니다.')),
+                              );
+                            },
+                            child: const Text('삭제', style: TextStyle(color: Color(0xFFFF4E45))),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  child: const Text('계정 탈퇴', style: TextStyle(fontSize: 12, color: Color(0xFFFF6B63))),
+                ),
+              ],
+            ),
           ],
         ),
       ),

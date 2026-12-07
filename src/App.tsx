@@ -32,14 +32,17 @@ import { AddToPlaylistModal, CreatePlaylistModal } from './components/Modals';
 import { AdBannerBar, MembershipModal } from './components/MembershipAdModal';
 import { UploadAiTrackModal } from './components/UploadAiTrackModal';
 import { AuthModal } from './components/AuthModal';
+import { LegalView } from './components/LegalView';
 import {
   apiCompleteAd,
   apiCreateTrack,
+  apiDeleteAccount,
   apiFetchMe,
   apiFetchTracks,
   apiGetPlaybackUrls,
   apiRecordPlay,
   apiRedeemPoints,
+  apiReportContent,
   apiTipTrack,
   apiUpdateMembership,
   apiWithdrawCreatorEarnings,
@@ -49,6 +52,12 @@ import {
 export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [legalPage, setLegalPage] = useState<'privacy' | 'terms' | null>(() => {
+    const p = window.location.pathname;
+    if (p === '/privacy') return 'privacy';
+    if (p === '/terms') return 'terms';
+    return null;
+  });
   const [activeDetail, setActiveDetail] = useState<DetailView | null>(null);
   const [selectedMood, setSelectedMood] = useState<MoodFilter>('전체');
 
@@ -674,6 +683,29 @@ export function App() {
     showToast(`공유 링크가 복사되었습니다: ${shareUrl}`);
   };
 
+  const handleReportTrack = (track: Track) => {
+    void apiReportContent({
+      targetType: 'track',
+      targetId: track.id,
+      reason: 'User reported content from MusicFox player',
+    });
+    showToast(`"${track.title}" 신고가 접수되었습니다. 운영팀이 검토 후 조치합니다.`);
+  };
+
+  const handleDeleteAccount = () => {
+    void apiDeleteAccount();
+    setAuthToken(null);
+    setUser({
+      loggedIn: false,
+      name: '게스트',
+      tier: 'guest',
+      foxPoints: 0,
+      adViewsCount: 0,
+      creatorEarningsWon: 0,
+    });
+    showToast('계정이 안전하게 삭제되었습니다.');
+  };
+
   const likedTracks = useMemo(
     () => tracks.filter((t) => likedIds.has(t.id)),
     [tracks, likedIds]
@@ -742,7 +774,15 @@ export function App() {
         />
 
         <main className="flex-1 overflow-y-auto bg-[#030303]">
-          {submittedSearch ? (
+          {legalPage ? (
+            <LegalView
+              kind={legalPage}
+              onBack={() => {
+                setLegalPage(null);
+                window.history.pushState({}, '', '/');
+              }}
+            />
+          ) : submittedSearch ? (
             <SearchView
               query={submittedSearch}
               tracks={tracks}
@@ -778,6 +818,7 @@ export function App() {
               onPlayNextInQueue={handlePlayNextInQueue}
               onAddToQueue={handleAddToQueue}
               onShareTrack={handleShareTrack}
+              onReportTrack={handleReportTrack}
             />
           ) : activeTab === 'home' ? (
             <HomeView
@@ -809,6 +850,7 @@ export function App() {
               onPlayNextInQueue={handlePlayNextInQueue}
               onAddToQueue={handleAddToQueue}
               onShareTrack={handleShareTrack}
+              onReportTrack={handleReportTrack}
             />
           ) : activeTab === 'explore' ? (
             <ExploreView
@@ -936,6 +978,7 @@ export function App() {
         user={user}
         onClose={() => setMembershipModalOpen(false)}
         onSelectTier={handleSelectTier}
+        onDeleteAccount={handleDeleteAccount}
       />
 
       <AuthModal

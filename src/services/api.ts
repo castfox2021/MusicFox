@@ -264,3 +264,20 @@ export async function apiCreateCheckout(
     body: JSON.stringify({ provider }),
   });
 }
+
+export async function apiDeleteAccount(): Promise<{ ok: boolean } | null> {
+  const res = await apiFetch<{ ok: boolean }>('/auth/me', { method: 'DELETE' });
+  if (res?.ok) setAuthToken(null);
+  return res;
+}
+
+export async function apiReportContent(params: {
+  targetType: 'track' | 'comment';
+  targetId: string;
+  reason: string;
+}): Promise<{ ok: boolean } | null> {
+  return apiFetch<{ ok: boolean }>('/reports', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}

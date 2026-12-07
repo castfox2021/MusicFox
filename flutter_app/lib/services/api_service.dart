@@ -184,4 +184,32 @@ class MusicFoxApiService {
       ),
     ];
   }
+
+  Future<void> reportContent({
+    required String targetType,
+    required String targetId,
+    required String reason,
+  }) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/reports'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'targetType': targetType,
+          'targetId': targetId,
+          'reason': reason,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> deleteAccount(String? jwt) async {
+    if (jwt == null || jwt.isEmpty) return;
+    try {
+      await http.delete(
+        Uri.parse('$baseUrl/auth/me'),
+        headers: {'Authorization': 'Bearer $jwt'},
+      );
+    } catch (_) {}
+  }
 }

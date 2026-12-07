@@ -59,6 +59,15 @@ export async function migrateSchema(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS reports (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      reporter_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+      target_type TEXT NOT NULL CHECK (target_type IN ('track', 'comment')),
+      target_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
     ALTER TABLE reward_ledger DROP CONSTRAINT IF EXISTS reward_ledger_kind_check;
     ALTER TABLE reward_ledger ADD CONSTRAINT reward_ledger_kind_check
       CHECK (kind IN (

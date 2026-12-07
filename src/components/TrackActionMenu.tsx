@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MoreVertical, ListEnd, ListStart, ListPlus, Share2 } from 'lucide-react';
+import { MoreVertical, ListEnd, ListStart, ListPlus, Share2, Flag } from 'lucide-react';
 import type { Track } from '../types/music';
 
 interface TrackActionMenuProps {
@@ -8,6 +8,7 @@ interface TrackActionMenuProps {
   onAddToQueue: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onShare: (track: Track) => void;
+  onReport?: (track: Track) => void;
 }
 
 export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
@@ -16,6 +17,7 @@ export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
   onAddToQueue,
   onAddToPlaylist,
   onShare,
+  onReport,
 }) => {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -91,6 +93,19 @@ export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
             <Share2 className="w-4 h-4 text-[#aaaaaa]" />
             <span>공유 링크 복사</span>
           </button>
+          {onReport && (
+            <button
+              type="button"
+              onClick={() => {
+                onReport(track);
+                setOpen(false);
+              }}
+              className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/10 text-[#ff6b63] text-left cursor-pointer border-t border-white/10"
+            >
+              <Flag className="w-4 h-4" />
+              <span>콘텐츠 신고하기</span>
+            </button>
+          )}
         </div>
       )}
     </div>
