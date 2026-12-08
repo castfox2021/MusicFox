@@ -12,7 +12,11 @@ interface CreatorStudioViewProps {
   onOpenMembership: () => void;
   onTriggerAdTest: () => void;
   onRedeemPoints: () => void;
-  onWithdrawCreator: () => void;
+  onWithdrawCreator: (bankInfo?: {
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+  }) => void;
 }
 
 export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
@@ -27,6 +31,10 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
 }) => {
   const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
   const [payouts, setPayouts] = useState<ApiPayoutRequest[]>([]);
+  const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
+  const [bankName, setBankName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountHolder, setAccountHolder] = useState('');
 
   useEffect(() => {
     if (!user.loggedIn) {
@@ -179,7 +187,7 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
             <button
               type="button"
               disabled={!user.loggedIn || user.creatorEarningsWon < 10000}
-              onClick={onWithdrawCreator}
+              onClick={() => setWithdrawModalOpen(true)}
               className="px-3.5 py-1.5 rounded-full bg-[#ff4e45] text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
             >
               {user.creatorEarningsWon >= 10000 ? '출금 신청하기' : '₩10,000부터 출금'}
@@ -311,6 +319,7 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                   <div>
                     <div className="text-white font-medium">
                       크리에이터 정산 출금 · ₩{p.amount_won.toLocaleString()}
+                      {p.bank_name ? ` (${p.bank_name} ${p.account_number})` : ''}
                     </div>
                     <div className="text-[11px] text-[#aaaaaa] mt-0.5">{p.created_at}</div>
                   </div>
@@ -355,6 +364,63 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
           })}
         </div>
       </section>
+      {withdrawModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#1a1a1a] border border-white/15 p-6 space-y-4">
+            <h3 className="text-lg font-bold text-white">크리에이터 수익 출금 신청</h3>
+            <p className="text-xs text-[#aaaaaa]">
+              정산 가능 금액: <span className="text-white font-bold">₩{user.creatorEarningsWon.toLocaleString()}</span>
+            </p>
+            <div className="space-y-2.5">
+              <input
+                type="text"
+                placeholder="은행명 (예: 카카오뱅크, 국민은행)"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg bg-black/50 border border-white/15 text-sm text-white placeholder-[#777777]"
+              />
+              <input
+                type="text"
+                placeholder="계좌번호 (- 없이 또는 포함 입력)"
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg bg-black/50 border border-white/15 text-sm text-white placeholder-[#777777]"
+              />
+              <input
+                type="text"
+                placeholder="예금주 성명"
+                value={accountHolder}
+                onChange={(e) => setAccountHolder(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg bg-black/50 border border-white/15 text-sm text-white placeholder-[#777777]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setWithdrawModalOpen(false)}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={!bankName.trim() || !accountNumber.trim() || !accountHolder.trim()}
+                onClick={() => {
+                  onWithdrawCreator({
+                    bank_name: bankName.trim(),
+                    account_number: accountNumber.trim(),
+                    account_holder: accountHolder.trim(),
+                  });
+                  setWithdrawModalOpen(false);
+                }}
+                className="px-4 py-2 rounded-full bg-[#ff4e45] hover:opacity-90 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+              >
+                출금 신청 접수
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

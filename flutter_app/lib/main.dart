@@ -60,6 +60,9 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   final MusicFoxIapService _iapService = MusicFoxIapService();
   int _tabIndex = 0;
   List<Track> _tracks = MusicFoxApiService.fallbackTracks;
+  List<Track> _recommendedTracks = [];
+  String _searchQuery = '';
+  List<Track> _searchResults = [];
   Track _currentTrack = MusicFoxApiService.fallbackTracks.first;
   bool _isPlaying = false;
   bool _showAdBanner = false;
@@ -91,6 +94,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   void initState() {
     super.initState();
     _loadTracks();
+    _loadRecommendations();
     _loadAdConfig();
     _restoreSession();
     _loadBannerAd();
@@ -243,6 +247,36 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       _tracks = loaded;
       _currentTrack = loaded.first;
     });
+  }
+
+  Future<void> _loadRecommendations() async {
+    final recs = await _api.fetchRecommendations(_authToken);
+    if (!mounted || recs.isEmpty) return;
+    setState(() => _recommendedTracks = recs);
+  }
+
+  Future<void> _runSearch(String query) async {
+    setState(() => _searchQuery = query);
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _searchResults = []);
+      return;
+    }
+    final server = await _api.searchTracks(trimmed);
+    if (!mounted || _searchQuery != query) return;
+    if (server.isNotEmpty) {
+      setState(() => _searchResults = server);
+    } else {
+      final q = trimmed.toLowerCase();
+      setState(() {
+        _searchResults = _tracks
+            .where((t) =>
+                t.title.toLowerCase().contains(q) ||
+                t.artist.toLowerCase().contains(q) ||
+                t.genre.toLowerCase().contains(q))
+            .toList();
+      });
+    }
   }
 
   Future<void> _playTrack(Track track) async {
@@ -1582,6 +1616,63 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_recommendedTracks.isNotEmpty) ...[
+          const Text(
+            '회원님을 위한 맞춤 추천',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 154,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _recommendedTracks.length.clamp(0, 8),
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, idx) {
+                final t = _recommendedTracks[idx];
+                return GestureDetector(
+                  onTap: () => _playTrack(t),
+                  child: SizedBox(
+                    width: 118,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 118,
+                          height: 108,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            gradient: LinearGradient(
+                              colors: [t.accentColor, t.secondaryColor],
+                            ),
+                          ),
+                          child: const Icon(Icons.play_circle_fill,
+                              color: Colors.white70, size: 36),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          t.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          t.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.white60),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
         const Text(
           'AI 크리에이터 인기 트랙 & 프롬프트',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
@@ -1624,15 +1715,32 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
 
   Widget _buildExploreView() {
     const genres = ['전체', '신스팝', '시티팝', 'K-POP', '로파이', '힙합'];
-    final visible = _tracks.where((t) {
-      if (_blockedArtists.contains(t.artist)) return false;
-      if (_selectedGenre == '전체') return true;
-      return t.genre == _selectedGenre;
-    }).toList();
+    final visible = _searchQuery.trim().isNotEmpty
+        ? _searchResults.where((t) => !_blockedArtists.contains(t.artist)).toList()
+        : _tracks.where((t) {
+            if (_blockedArtists.contains(t.artist)) return false;
+            if (_selectedGenre == '전체') return true;
+            return t.genre == _selectedGenre;
+          }).toList();
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        TextField(
+          onChanged: _runSearch,
+          decoration: InputDecoration(
+            hintText: '노래, 아티스트, 장르 검색...',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: const Color(0xFF181818),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          ),
+        ),
+        const SizedBox(height: 14),
         const Text(
           '둘러보기 • 차트 & 장르',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),

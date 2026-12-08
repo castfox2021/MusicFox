@@ -584,6 +584,39 @@ export function App() {
     playTrack(prevTrack);
   };
 
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album,
+        artwork: currentTrack.thumbnailUrl
+          ? [{ src: currentTrack.thumbnailUrl, sizes: '512x512', type: 'image/jpeg' }]
+          : [],
+      });
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      navigator.mediaSession.setActionHandler('play', () => {
+        setIsPlaying(true);
+        audioEngine.resume(currentTrack);
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        setIsPlaying(false);
+        audioEngine.pause();
+      });
+      navigator.mediaSession.setActionHandler('previoustrack', handlePrev);
+      navigator.mediaSession.setActionHandler('nexttrack', handleNext);
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          seekTo(details.seekTime);
+        }
+      });
+    } catch {
+      // Ignore unsupported MediaSession actions
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack.id, currentTrack.title, currentTrack.artist, currentTrack.album, currentTrack.thumbnailUrl, isPlaying]);
+
   const handleVolumeChange = (vol: number) => {
     setVolume(vol);
     if (muted && vol > 0) {
@@ -862,10 +895,14 @@ export function App() {
     showToast(`${redeemed.toLocaleString()} FP 정산/할인 적용이 완료되었습니다!`);
   };
 
-  const handleWithdrawCreator = async () => {
+  const handleWithdrawCreator = async (bankInfo?: {
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+  }) => {
     if (!user.loggedIn || user.creatorEarningsWon < 10000) return;
     if (user.id) {
-      const res = await apiWithdrawCreatorEarnings();
+      const res = await apiWithdrawCreatorEarnings(bankInfo);
       if (!res) {
         showToast('수익 출금 신청에 실패했습니다.');
         return;

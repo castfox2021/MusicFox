@@ -553,6 +553,49 @@ class MusicFoxApiService {
     return null;
   }
 
+  Future<List<Track>> searchTracks(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return [];
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/search?q=${Uri.encodeQueryComponent(trimmed)}&limit=30',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = data['tracks'] as List<dynamic>?;
+        if (list != null) {
+          return list
+              .map((e) => Track.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<List<Track>> fetchRecommendations(String? jwt) async {
+    try {
+      final headers = <String, String>{};
+      if (jwt != null && jwt.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $jwt';
+      }
+      final res = await http
+          .get(Uri.parse('$baseUrl/recommendations'), headers: headers)
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final list = data['tracks'] as List<dynamic>?;
+        if (list != null) {
+          return list
+              .map((e) => Track.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
   Future<Map<String, dynamic>> verifyIap({
     required String platform,
     required String receiptToken,

@@ -341,12 +341,19 @@ export async function apiFetchPayouts(): Promise<ApiPayoutRequest[]> {
   return res?.payouts ?? [];
 }
 
-export async function apiWithdrawCreatorEarnings(): Promise<{
+export async function apiWithdrawCreatorEarnings(bankInfo?: {
+  bank_name: string;
+  account_number: string;
+  account_holder: string;
+}): Promise<{
   user: ApiUser;
   withdrawnWon: number;
   payoutRequest?: ApiPayoutRequest;
 } | null> {
-  return apiFetch('/studio/withdraw-creator', { method: 'POST' });
+  return apiFetch('/studio/withdraw-creator', {
+    method: 'POST',
+    body: JSON.stringify(bankInfo ?? {}),
+  });
 }
 
 export async function apiCreateCheckout(
