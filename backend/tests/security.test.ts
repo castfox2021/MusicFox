@@ -2,7 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { verifyWebhookHmac } from '../src/payments.js';
-import { signPlaySessionToken, verifyPlaySessionToken } from '../src/auth.js';
+import {
+  signAdSessionToken,
+  signPlaySessionToken,
+  verifyAdSessionTokenDetails,
+  verifyPlaySessionToken,
+} from '../src/auth.js';
 import { parseGooglePlaySubscriptionV2 } from '../src/googlePlay.js';
 import {
   isJwsToken,
@@ -172,5 +177,29 @@ describe('Security & Storage Invariants', () => {
 
     const forgedJws = verifyAppleStoreKit2Jws('invalid.jws.token');
     assert.equal(forgedJws.valid, false);
+  });
+
+  it('verifyAdSessionTokenDetails enforces userId, elapsed time, and jti', () => {
+    const valid = signAdSessionToken({
+      userId: 'usr-1',
+      adType: 'rewarded',
+      startedAt: Date.now() - 5000,
+    });
+    const res = verifyAdSessionTokenDetails(valid, { userId: 'usr-1', minElapsedMs: 4000 });
+    assert.equal(res.valid, true);
+    assert.ok(res.jti);
+
+    const wrongUser = verifyAdSessionTokenDetails(valid, { userId: 'usr-2', minElapsedMs: 4000 });
+    assert.equal(wrongUser.valid, false);
+
+    const tooFast = signAdSessionToken({
+      userId: 'usr-1',
+      adType: 'rewarded',
+      startedAt: Date.now() - 500,
+    });
+    assert.equal(
+      verifyAdSessionTokenDetails(tooFast, { userId: 'usr-1', minElapsedMs: 4000 }).valid,
+      false
+    );
   });
 });

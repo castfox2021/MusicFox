@@ -37,6 +37,7 @@ services:
       GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}
       GOOGLE_PLAY_PACKAGE_NAME: ${GOOGLE_PLAY_PACKAGE_NAME:-com.castfox.musicfox}
       GOOGLE_PLAY_PRODUCT_ID: ${GOOGLE_PLAY_PRODUCT_ID:-musicfox_premium_monthly}
+      GOOGLE_RTDN_VERIFICATION_TOKEN: ${GOOGLE_RTDN_VERIFICATION_TOKEN:-}
     volumes:
       - media_data:/app/media
 

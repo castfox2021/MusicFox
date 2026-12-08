@@ -93,6 +93,35 @@ export async function syncExpiredSubscriptionsForUser(userId: string): Promise<v
   }
 }
 
+export async function updateSubscriptionByExternalId(params: {
+  externalSubId: string;
+  status: 'active' | 'canceled' | 'expired';
+  currentPeriodEnd?: Date;
+}): Promise<{ found: boolean; userId?: string }> {
+  const res = await pool.query(
+    `UPDATE subscriptions
+     SET status = $2,
+         current_period_end = COALESCE($3, current_period_end)
+     WHERE external_sub_id = $1
+     RETURNING user_id`,
+    [params.externalSubId, params.status, params.currentPeriodEnd ?? null]
+  );
+  const userId = res.rows[0]?.user_id as string | undefined;
+  if (!userId) return { found: false };
+
+  if (
+    params.status === 'active' &&
+    (!params.currentPeriodEnd || params.currentPeriodEnd.getTime() > Date.now())
+  ) {
+    await pool.query(`UPDATE users SET membership_tier = 'premium' WHERE id = $1`, [
+      userId,
+    ]);
+  } else {
+    await syncExpiredSubscriptionsForUser(userId);
+  }
+  return { found: true, userId };
+}
+
 export function verifyWebhookHmac(
   payload: string,
   signature: string | undefined,

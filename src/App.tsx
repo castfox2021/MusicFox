@@ -37,6 +37,7 @@ import { LegalView } from './components/LegalView';
 import {
   apiAddTrackToPlaylist,
   apiCompleteAd,
+  apiStartAdSession,
   apiCreatePlaylist,
   apiCreateTrack,
   apiDeleteAccount,
@@ -138,6 +139,8 @@ export function App() {
   const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
   const playRequestIdRef = useRef(0);
   const playSessionTokenRef = useRef<string | null>(null);
+  const adSessionTokenRef = useRef<string | null>(null);
+  const adStartedAtRef = useRef<number>(0);
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const currentUserIdRef = useRef<string | undefined>(undefined);
@@ -411,12 +414,33 @@ export function App() {
     if (!optIn && (isAdExempt || adConfig.interstitial_mode === 'off')) return;
     setAdVisible(true);
     setAdSecondsLeft(5);
+    adSessionTokenRef.current = null;
+    adStartedAtRef.current = Date.now();
+    if (user.loggedIn) {
+      void apiStartAdSession('rewarded').then((s) => {
+        if (s?.ad_session_token) {
+          adSessionTokenRef.current = s.ad_session_token;
+        }
+      });
+    }
   };
 
   const handleCompleteOrSkipAd = () => {
     setAdVisible(false);
     setAdSecondsLeft(0);
-    void apiCompleteAd(currentTrack.id).then((res) => {
+    const watchedSec = adStartedAtRef.current
+      ? Math.max(0, Math.round((Date.now() - adStartedAtRef.current) / 1000))
+      : 0;
+    const token = adSessionTokenRef.current;
+    adSessionTokenRef.current = null;
+    if (!user.loggedIn) {
+      showToast('비로그인 상태에서는 광고 리워드(FP)가 적립되지 않습니다. 로그인하면 +15 FP를 받을 수 있어요!');
+      return;
+    }
+    void apiCompleteAd(currentTrack.id, 'rewarded', {
+      watchedSec,
+      adSessionToken: token,
+    }).then((res) => {
       if (res?.user) {
         setUser((prev) => ({
           ...prev,
@@ -424,35 +448,26 @@ export function App() {
           adViewsCount: res.user.ad_views_count,
           creatorEarningsWon: res.user.creator_earnings_won,
         }));
+        if (currentTrack.uploadedByUser) {
+          setTracks((prev) =>
+            prev.map((t) =>
+              t.id === currentTrack.id
+                ? {
+                    ...t,
+                    earningsWon: (t.earningsWon ?? 0) + 45,
+                    adImpressions: (t.adImpressions ?? 0) + 1,
+                  }
+                : t
+            )
+          );
+        }
+        showToast(
+          `광고 시청 완료! +${res.reward_fp ?? adConfig.rewarded_ad_fp} FP가 적립되었습니다.`
+        );
+      } else {
+        showToast('광고 시청 시간이 부족하거나 쿨다운 중입니다.');
       }
     });
-
-    if (user.loggedIn) {
-      setUser((prev) => ({
-        ...prev,
-        foxPoints: prev.foxPoints + 15,
-        adViewsCount: prev.adViewsCount + 1,
-        creatorEarningsWon: currentTrack.uploadedByUser
-          ? prev.creatorEarningsWon + 45
-          : prev.creatorEarningsWon,
-      }));
-      if (currentTrack.uploadedByUser) {
-        setTracks((prev) =>
-          prev.map((t) =>
-            t.id === currentTrack.id
-              ? {
-                  ...t,
-                  earningsWon: (t.earningsWon ?? 0) + 45,
-                  adImpressions: (t.adImpressions ?? 0) + 1,
-                }
-              : t
-          )
-        );
-      }
-      showToast('광고 시청 완료! 로그인 청취 리워드 +15 FP가 적립되었습니다.');
-    } else {
-      showToast('비로그인 상태에서는 광고 리워드(FP)가 적립되지 않습니다. 로그인하면 +15 FP를 받을 수 있어요!');
-    }
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {

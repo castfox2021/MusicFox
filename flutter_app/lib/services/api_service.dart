@@ -115,21 +115,57 @@ class MusicFoxApiService {
     return const AdConfig();
   }
 
-  Future<void> completeAd(
-    String trackId, {
+  Future<String?> startAdSession({
     String adType = 'rewarded',
     String? jwt,
   }) async {
+    if (jwt == null || jwt.isEmpty) return null;
     try {
-      await http.post(
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/ads/start'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $jwt',
+            },
+            body: jsonEncode({'ad_type': adType}),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data['ad_session_token']?.toString();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> completeAd(
+    String trackId, {
+    String adType = 'rewarded',
+    int watchedSec = 5,
+    String? adSessionToken,
+    String? jwt,
+  }) async {
+    if (jwt == null || jwt.isEmpty) return null;
+    try {
+      final res = await http.post(
         Uri.parse('$baseUrl/ads/complete'),
         headers: {
           'Content-Type': 'application/json',
-          if (jwt != null && jwt.isNotEmpty) 'Authorization': 'Bearer $jwt',
+          'Authorization': 'Bearer $jwt',
         },
-        body: jsonEncode({'track_id': trackId, 'ad_type': adType}),
+        body: jsonEncode({
+          'track_id': trackId,
+          'ad_type': adType,
+          'watched_sec': watchedSec,
+          if (adSessionToken != null) 'ad_session_token': adSessionToken,
+        }),
       );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
     } catch (_) {}
+    return null;
   }
 
   Future<void> updateMembership(MembershipTier tier, {String? jwt}) async {

@@ -73,6 +73,8 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   int _playCountSinceInterstitial = 0;
   int _playRequestSeq = 0;
   String? _playSessionToken;
+  String? _adSessionToken;
+  DateTime? _adStartedAt;
   String? _creditedTrackId;
   StreamSubscription<Duration>? _positionSub;
   AdConfig _adConfig = const AdConfig();
@@ -281,6 +283,11 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           ),
         );
       } else {
+        _adStartedAt = DateTime.now();
+        _adSessionToken = null;
+        _api.startAdSession(adType: 'interstitial', jwt: _authToken).then((t) {
+          if (mounted) _adSessionToken = t;
+        });
         AdMobService.showInterstitialAd(
           onAdCompleted: () => _grantAdReward(
             adType: 'interstitial',
@@ -405,6 +412,11 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   Future<void> _skipAdAndReward() async {
+    _adStartedAt = DateTime.now();
+    _adSessionToken = await _api.startAdSession(
+      adType: 'rewarded',
+      jwt: _authToken,
+    );
     AdMobService.showRewardedAd(
       onRewardEarned: () => _grantAdReward(
         adType: 'rewarded',
@@ -421,19 +433,33 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     String adType = 'rewarded',
     int? rewardFp,
   }) async {
-    final fp = rewardFp ?? _adConfig.rewardedAdFp;
-    await _api.completeAd(_currentTrack.id, adType: adType, jwt: _authToken);
-    if (!mounted) return;
-    setState(() {
-      _showAdBanner = false;
-      _user = _user.copyWith(
-        foxPoints: _user.foxPoints + fp,
-        adViewsCount: _user.adViewsCount + 1,
-      );
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('광고 시청 완료! +$fp FP 청취 리워드 적립')),
+    final watchedSec = _adStartedAt != null
+        ? DateTime.now().difference(_adStartedAt!).inSeconds
+        : (adType == 'interstitial' ? 1 : 5);
+    final res = await _api.completeAd(
+      _currentTrack.id,
+      adType: adType,
+      watchedSec: watchedSec,
+      adSessionToken: _adSessionToken,
+      jwt: _authToken,
     );
+    _adSessionToken = null;
+    if (!mounted) return;
+    setState(() => _showAdBanner = false);
+    final updatedUser = res?['user'] as Map<String, dynamic>?;
+    if (updatedUser != null) {
+      _syncUserFromApi(updatedUser);
+      final fp = (res?['reward_fp'] as num?)?.toInt() ??
+          rewardFp ??
+          _adConfig.rewardedAdFp;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('광고 시청 완료! +$fp FP 청취 리워드 적립')),
+      );
+    } else if (_authToken != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('광고 시청 조건을 충족하지 못했거나 쿨다운 중입니다.')),
+      );
+    }
   }
 
   void _openMembershipSheet() {

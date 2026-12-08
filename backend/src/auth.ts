@@ -81,6 +81,47 @@ export function verifyPlaySessionToken(
   return verifyPlaySessionTokenDetails(token, expected).valid;
 }
 
+export interface AdSessionPayload {
+  kind: 'ad_session';
+  jti: string;
+  userId: string;
+  adType: string;
+  startedAt: number;
+}
+
+export function signAdSessionToken(params: {
+  userId: string;
+  adType?: string;
+  startedAt?: number;
+}): string {
+  const payload: AdSessionPayload = {
+    kind: 'ad_session',
+    jti: crypto.randomUUID(),
+    userId: params.userId,
+    adType: params.adType ?? 'rewarded',
+    startedAt: params.startedAt ?? Date.now(),
+  };
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' });
+}
+
+export function verifyAdSessionTokenDetails(
+  token: unknown,
+  expected: { userId: string; minElapsedMs?: number }
+): { valid: boolean; jti?: string } {
+  if (typeof token !== 'string' || !token) return { valid: false };
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as AdSessionPayload;
+    if (decoded.kind !== 'ad_session' || !decoded.jti) return { valid: false };
+    if (decoded.userId !== expected.userId) return { valid: false };
+    const minElapsed = expected.minElapsedMs ?? 4000;
+    const elapsed = Date.now() - decoded.startedAt;
+    if (!Number.isFinite(elapsed) || elapsed < minElapsed) return { valid: false };
+    return { valid: true, jti: decoded.jti };
+  } catch {
+    return { valid: false };
+  }
+}
+
 export function requireAuth(
   req: AuthedRequest,
   res: express.Response,

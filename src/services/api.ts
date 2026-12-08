@@ -152,13 +152,28 @@ export async function apiFetchAdConfig(): Promise<ApiAdConfig | null> {
   return apiFetch<ApiAdConfig>('/config/ads');
 }
 
+export async function apiStartAdSession(
+  adType: 'rewarded' | 'interstitial' = 'rewarded'
+): Promise<{ ad_session_token: string; started_at: number } | null> {
+  return apiFetch<{ ad_session_token: string; started_at: number }>('/ads/start', {
+    method: 'POST',
+    body: JSON.stringify({ ad_type: adType }),
+  });
+}
+
 export async function apiCompleteAd(
   trackId?: string,
-  adType: 'rewarded' | 'interstitial' = 'rewarded'
+  adType: 'rewarded' | 'interstitial' = 'rewarded',
+  options?: { watchedSec?: number; adSessionToken?: string | null }
 ): Promise<{ user: ApiUser; reward_fp: number } | null> {
   return apiFetch<{ user: ApiUser; reward_fp: number }>('/ads/complete', {
     method: 'POST',
-    body: JSON.stringify({ track_id: trackId, ad_type: adType }),
+    body: JSON.stringify({
+      track_id: trackId,
+      ad_type: adType,
+      watched_sec: options?.watchedSec ?? 5,
+      ad_session_token: options?.adSessionToken ?? undefined,
+    }),
   });
 }
 

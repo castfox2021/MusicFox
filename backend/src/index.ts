@@ -7,12 +7,18 @@ import { migrateSchema, pool, USER_PUBLIC_COLUMNS } from './db.js';
 import {
   optionalAuth,
   requireAuth,
+  signAdSessionToken,
   signAuthToken,
   signPlaySessionToken,
+  verifyAdSessionTokenDetails,
   verifyPlaySessionTokenDetails,
   type AuthedRequest,
 } from './auth.js';
-import { isJwsToken, verifyAppleStoreKit2Jws } from './appleIap.js';
+import {
+  isJwsToken,
+  verifyAppleServerNotificationV2,
+  verifyAppleStoreKit2Jws,
+} from './appleIap.js';
 import {
   verifyAppleIdToken,
   verifyGoogleIdToken,
@@ -24,6 +30,7 @@ import {
   PREMIUM_PRICE_WON,
   SubscriptionConflictError,
   syncExpiredSubscriptionsForUser,
+  updateSubscriptionByExternalId,
   verifyWebhookHmac,
 } from './payments.js';
 import {
@@ -1283,9 +1290,33 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
   }
 });
 
+app.post('/api/ads/start', requireAuth, (req: AuthedRequest, res) => {
+  const adType = req.body?.ad_type === 'interstitial' ? 'interstitial' : 'rewarded';
+  const startedAt = Date.now();
+  const token = signAdSessionToken({
+    userId: req.userId!,
+    adType,
+    startedAt,
+  });
+  res.json({ ad_session_token: token, started_at: startedAt });
+});
+
 app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
-  const { track_id, is_muted, watched_sec, ad_type } = req.body ?? {};
+  const { track_id, is_muted, watched_sec, ad_type, ad_session_token } = req.body ?? {};
   const isLoggedIn = Boolean(req.userId);
+  const minElapsedMs = ad_type === 'interstitial' ? 1000 : 4000;
+  const adSession = verifyAdSessionTokenDetails(ad_session_token, {
+    userId: req.userId!,
+    minElapsedMs,
+  });
+
+  if (!adSession.valid || !adSession.jti) {
+    res.status(429).json({
+      error: 'Valid ad session token and minimum watch time required',
+      reward_fp: 0,
+    });
+    return;
+  }
 
   if (isLoggedIn) {
     try {
@@ -1328,6 +1359,18 @@ app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
       if (!recheck.allowed) {
         await client.query('ROLLBACK');
         res.status(429).json({ error: recheck.reason, reward_fp: 0 });
+        return;
+      }
+      const consumeAdRes = await client.query(
+        `INSERT INTO consumed_play_sessions (jti)
+         VALUES ($1)
+         ON CONFLICT (jti) DO NOTHING
+         RETURNING jti`,
+        [adSession.jti!]
+      );
+      if ((consumeAdRes.rowCount ?? 0) === 0) {
+        await client.query('ROLLBACK');
+        res.status(429).json({ error: 'Ad session already redeemed', reward_fp: 0 });
         return;
       }
     }
@@ -1676,6 +1719,78 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
       res.status(err.statusCode).json({ error: err.message });
       return;
     }
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/payments/apple-notifications', async (req, res) => {
+  const signedPayload = req.body?.signedPayload;
+  if (typeof signedPayload !== 'string' || !signedPayload) {
+    res.status(400).json({ error: 'signedPayload is required' });
+    return;
+  }
+  const result = verifyAppleServerNotificationV2(signedPayload);
+  if (!result.valid || !result.externalSubId) {
+    res.status(400).json({ error: result.reason ?? 'Invalid Apple notification payload' });
+    return;
+  }
+  try {
+    if (result.action === 'activate') {
+      await updateSubscriptionByExternalId({
+        externalSubId: result.externalSubId,
+        status: 'active',
+        currentPeriodEnd: result.expiresDate,
+      });
+    } else if (result.action === 'deactivate') {
+      await updateSubscriptionByExternalId({
+        externalSubId: result.externalSubId,
+        status: result.notificationType === 'EXPIRED' ? 'expired' : 'canceled',
+        currentPeriodEnd: new Date(),
+      });
+    }
+    res.json({ ok: true, notificationType: result.notificationType });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/payments/google-rtdn', async (req, res) => {
+  const expectedToken = process.env.GOOGLE_RTDN_VERIFICATION_TOKEN;
+  if (expectedToken && req.query.token !== expectedToken) {
+    res.status(401).json({ error: 'Invalid RTDN verification token' });
+    return;
+  }
+  const dataB64 = req.body?.message?.data;
+  if (typeof dataB64 !== 'string' || !dataB64) {
+    res.status(400).json({ error: 'Pub/Sub message.data is required' });
+    return;
+  }
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(dataB64, 'base64').toString('utf8')
+    ) as {
+      subscriptionNotification?: {
+        purchaseToken?: string;
+        notificationType?: number;
+      };
+    };
+    const purchaseToken = decoded.subscriptionNotification?.purchaseToken;
+    if (!purchaseToken) {
+      res.json({ ok: true, ignored: true });
+      return;
+    }
+    if (!getGoogleServiceAccountCredentials()) {
+      res.status(501).json({ error: 'Google Play credentials not configured' });
+      return;
+    }
+    const gpResult = await verifyGooglePlaySubscription({ purchaseToken });
+    await updateSubscriptionByExternalId({
+      externalSubId: gpResult.externalSubId,
+      status: gpResult.active ? 'active' : 'expired',
+      currentPeriodEnd: gpResult.expiryDate,
+    });
+    res.json({ ok: true, active: gpResult.active });
+  } catch (err) {
     res.status(500).json({ error: String(err) });
   }
 });
