@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv, Receipt } from 'lucide-react';
 import type { Track, UserAccount } from '../types/music';
 import { Artwork } from './Artwork';
-import { apiGetLedger, type ApiLedgerItem } from '../services/api';
+import { apiFetchPayouts, apiGetLedger, type ApiLedgerItem, type ApiPayoutRequest } from '../services/api';
 
 interface CreatorStudioViewProps {
   user: UserAccount;
@@ -26,6 +26,15 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   onWithdrawCreator,
 }) => {
   const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
+  const [payouts, setPayouts] = useState<ApiPayoutRequest[]>([]);
+
+  useEffect(() => {
+    if (!user.loggedIn) {
+      setPayouts([]);
+      return;
+    }
+    void apiFetchPayouts().then(setPayouts);
+  }, [user.loggedIn, user.creatorEarningsWon]);
 
   useEffect(() => {
     void apiGetLedger().then((rows) => {
@@ -274,6 +283,46 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
           </div>
         </div>
       </section>
+
+      {payouts.length > 0 && (
+        <section>
+          <h2 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
+            <Coins className="w-4 h-4 text-[#ff6b63]" />
+            <span>출금 신청 현황</span>
+          </h2>
+          <div className="rounded-xl border border-white/10 bg-[#141414] divide-y divide-white/[0.06]">
+            {payouts.map((p) => {
+              const statusLabel =
+                p.status === 'paid'
+                  ? '지급 완료'
+                  : p.status === 'processing'
+                    ? '송금 처리 중'
+                    : p.status === 'failed'
+                      ? '처리 실패'
+                      : '검토 대기';
+              const statusClass =
+                p.status === 'paid'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : p.status === 'failed'
+                    ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+              return (
+                <div key={p.id} className="flex items-center justify-between px-4 py-3 text-xs sm:text-sm">
+                  <div>
+                    <div className="text-white font-medium">
+                      크리에이터 정산 출금 · ₩{p.amount_won.toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-[#aaaaaa] mt-0.5">{p.created_at}</div>
+                  </div>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${statusClass}`}>
+                    {statusLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Reward & Revenue Ledger */}
       <section>

@@ -309,9 +309,27 @@ export async function apiRecordPlay(params: {
   });
 }
 
+export interface ApiPayoutRequest {
+  id: string;
+  amount_won: number;
+  bank_name: string;
+  account_number: string;
+  account_holder: string;
+  status: 'pending' | 'processing' | 'paid' | 'failed';
+  failure_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function apiFetchPayouts(): Promise<ApiPayoutRequest[]> {
+  const res = await apiFetch<{ payouts: ApiPayoutRequest[] }>('/studio/payouts');
+  return res?.payouts ?? [];
+}
+
 export async function apiWithdrawCreatorEarnings(): Promise<{
   user: ApiUser;
   withdrawnWon: number;
+  payoutRequest?: ApiPayoutRequest;
 } | null> {
   return apiFetch('/studio/withdraw-creator', { method: 'POST' });
 }

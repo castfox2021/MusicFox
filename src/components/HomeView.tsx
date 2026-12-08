@@ -10,6 +10,7 @@ interface HomeViewProps {
   onSelectMood: (mood: MoodFilter) => void;
   tracks: Track[];
   recentlyPlayedTracks: Track[];
+  recommendedTracks?: Track[];
   albums: Album[];
   artists: Artist[];
   playlists: Playlist[];
@@ -37,6 +38,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectMood,
   tracks,
   recentlyPlayedTracks,
+  recommendedTracks = [],
   albums,
   artists,
   playlists,
@@ -255,6 +257,62 @@ export const HomeView: React.FC<HomeViewProps> = ({
             })}
           </div>
         </section>
+
+        {/* Section 1.5: 맞춤 추천 (Personalized Recommendations) */}
+        {recommendedTracks.length > 0 && (
+          <section>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <p className="text-xs uppercase tracking-wider text-[#ff6b63] font-medium">
+                  PERSONALIZED FOR YOU
+                </p>
+                <h2 className="text-2xl font-bold text-white">회원님을 위한 맞춤 추천</h2>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              {recommendedTracks.slice(0, 6).map((track) => {
+                const active = currentTrackId === track.id;
+                return (
+                  <div key={`rec-${track.id}`} className="group">
+                    <div
+                      onClick={() => onPlayTrack(track, recommendedTracks)}
+                      className="relative aspect-square rounded-lg overflow-hidden cursor-pointer shadow-md"
+                    >
+                      <Artwork
+                        accentColor={track.accentColor}
+                        secondaryColor={track.secondaryColor}
+                        pattern={track.artPattern}
+                        imageUrl={track.thumbnailUrl}
+                        size="full"
+                        rounded="lg"
+                        isPlaying={active && isPlaying}
+                      />
+                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-end justify-end p-3">
+                        <span className="w-10 h-10 rounded-full bg-black/75 backdrop-blur-sm text-white flex items-center justify-center opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all hover:scale-105">
+                          <Play className="w-5 h-5 fill-white ml-0.5" />
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onPlayTrack(track, recommendedTracks)}
+                      className="mt-2.5 text-sm font-medium text-white truncate block hover:underline text-left w-full cursor-pointer"
+                    >
+                      {track.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail({ kind: 'artist', id: track.artistId })}
+                      className="text-xs text-[#aaaaaa] truncate block hover:text-white hover:underline text-left w-full cursor-pointer mt-0.5"
+                    >
+                      {track.artist} • {track.genre}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Section 2: 빠른 선곡 (Quick Picks) */}
         <section>

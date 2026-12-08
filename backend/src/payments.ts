@@ -64,6 +64,35 @@ export async function activatePremiumSubscription(params: {
   }
 }
 
+export async function syncExpiredSubscriptionsForUser(userId: string): Promise<void> {
+  await pool.query(
+    `UPDATE subscriptions
+     SET status = 'expired'
+     WHERE user_id = $1
+       AND status = 'active'
+       AND current_period_end <= NOW()`,
+    [userId]
+  );
+
+  const activeRes = await pool.query(
+    `SELECT 1 FROM subscriptions
+     WHERE user_id = $1
+       AND status = 'active'
+       AND current_period_end > NOW()
+     LIMIT 1`,
+    [userId]
+  );
+  if ((activeRes.rowCount ?? 0) === 0) {
+    await pool.query(
+      `UPDATE users
+       SET membership_tier = 'free'
+       WHERE id = $1
+         AND membership_tier = 'premium'`,
+      [userId]
+    );
+  }
+}
+
 export function verifyWebhookHmac(
   payload: string,
   signature: string | undefined,

@@ -43,6 +43,7 @@ import {
   apiFetchAdConfig,
   apiFetchLibrary,
   apiFetchMe,
+  apiFetchRecommendations,
   apiFetchTracks,
   apiGetPlaybackUrls,
   apiRecordPlay,
@@ -134,6 +135,7 @@ export function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
   const playRequestIdRef = useRef(0);
   const playSessionTokenRef = useRef<string | null>(null);
   const currentUserIdRef = useRef<string | undefined>(undefined);
@@ -143,6 +145,14 @@ export function App() {
     () => buildDynamicCatalog(tracks, ARTISTS, ALBUMS),
     [tracks]
   );
+
+  useEffect(() => {
+    void apiFetchRecommendations().then((res) => {
+      if (res?.tracks?.length) {
+        setRecommendedIds(res.tracks.map((t) => String(t.id)));
+      }
+    });
+  }, [user.loggedIn]);
 
   const clearUserLibrary = () => {
     setLikedIds(new Set());
@@ -951,6 +961,14 @@ export function App() {
     [tracks, blockedArtists]
   );
 
+  const recommendedTracks = useMemo(() => {
+    if (recommendedIds.length === 0) return [];
+    const byId = new Map(visibleTracks.map((t) => [t.id, t]));
+    return recommendedIds
+      .map((id) => byId.get(id))
+      .filter((t): t is Track => Boolean(t));
+  }, [recommendedIds, visibleTracks]);
+
   const likedTracks = useMemo(
     () => visibleTracks.filter((t) => likedIds.has(t.id)),
     [visibleTracks, likedIds]
@@ -1079,6 +1097,7 @@ export function App() {
               onSelectMood={setSelectedMood}
               tracks={visibleTracks}
               recentlyPlayedTracks={recentlyPlayedTracks}
+              recommendedTracks={recommendedTracks}
               albums={dynamicAlbums}
               artists={dynamicArtists}
               playlists={playlists}

@@ -188,6 +188,92 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
     super.dispose();
   }
 
+  List<Widget> _buildSyncedLyricWidgets(List<String> rawLines, int durationSec) {
+    final lrcRegex = RegExp(r'^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$');
+    final parsed = <({int timeMs, String text})>[];
+    var hasTimestamps = false;
+
+    for (var i = 0; i < rawLines.length; i++) {
+      final line = rawLines[i].trim();
+      final match = lrcRegex.firstMatch(line);
+      if (match != null) {
+        hasTimestamps = true;
+        final min = int.parse(match.group(1)!);
+        final sec = int.parse(match.group(2)!);
+        final fracRaw = match.group(3) ?? '0';
+        final ms = fracRaw.length == 3
+            ? int.parse(fracRaw)
+            : fracRaw.length == 2
+                ? int.parse(fracRaw) * 10
+                : int.parse(fracRaw) * 100;
+        final text = (match.group(4) ?? '').trim();
+        if (text.isNotEmpty) {
+          parsed.add((timeMs: (min * 60 + sec) * 1000 + ms, text: text));
+        }
+      } else if (line.isNotEmpty) {
+        parsed.add((timeMs: -1, text: line));
+      }
+    }
+
+    if (!hasTimestamps && parsed.isNotEmpty) {
+      final stepMs = max(1000, ((durationSec * 1000) / parsed.length).round());
+      for (var i = 0; i < parsed.length; i++) {
+        parsed[i] = (timeMs: i * stepMs, text: parsed[i].text);
+      }
+    } else {
+      parsed.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+    }
+
+    return [
+      StreamBuilder<Duration>(
+        stream: widget.audioService.player.positionStream,
+        builder: (context, snap) {
+          final posMs = (snap.data ?? Duration.zero).inMilliseconds;
+          var activeIdx = -1;
+          for (var i = 0; i < parsed.length; i++) {
+            if (posMs >= parsed[i].timeMs) {
+              activeIdx = i;
+            } else {
+              break;
+            }
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: List.generate(parsed.length, (i) {
+              final item = parsed[i];
+              final isActive = i == activeIdx;
+              return InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => widget.audioService
+                    .seek(Duration(milliseconds: max(0, item.timeMs))),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  margin: const EdgeInsets.symmetric(vertical: 2),
+                  decoration: BoxDecoration(
+                    color: isActive
+                        ? const Color(0xFFFF4E45).withValues(alpha: 0.16)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    item.text,
+                    style: TextStyle(
+                      fontSize: isActive ? 18 : 16,
+                      fontWeight: isActive ? FontWeight.bold : FontWeight.w500,
+                      color: isActive ? Colors.white : Colors.white60,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          );
+        },
+      ),
+    ];
+  }
+
   String _fmt(Duration d) {
     final m = d.inMinutes;
     final s = d.inSeconds % 60;
@@ -574,21 +660,23 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                           ),
                         ),
                       ...(track.lyrics.isNotEmpty
-                              ? track.lyrics
-                              : ['가사 정보가 아직 등록되지 않았습니다.'])
-                          .map(
-                        (line) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Text(
-                            line,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w500,
-                              height: 1.5,
-                            ),
-                          ),
-                        ),
-                      ),
+                              ? _buildSyncedLyricWidgets(
+                                  track.lyrics,
+                                  track.durationSec,
+                                )
+                              : [
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 6),
+                                    child: Text(
+                                      '가사 정보가 아직 등록되지 않았습니다.',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        color: Colors.white60,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ]),
                     ],
                   ),
 

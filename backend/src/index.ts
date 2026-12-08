@@ -22,6 +22,7 @@ import {
   activatePremiumSubscription,
   PREMIUM_PRICE_WON,
   SubscriptionConflictError,
+  syncExpiredSubscriptionsForUser,
   verifyWebhookHmac,
 } from './payments.js';
 import {
@@ -333,6 +334,7 @@ app.post('/api/auth/apple', async (req, res) => {
 
 app.get('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
   try {
+    await syncExpiredSubscriptionsForUser(req.userId!);
     const result = await pool.query(
       `SELECT ${USER_PUBLIC_COLUMNS} FROM users WHERE id = $1`,
       [req.userId]
@@ -1409,8 +1411,27 @@ app.post('/api/studio/redeem', requireAuth, async (req: AuthedRequest, res) => {
   }
 });
 
+app.get('/api/studio/payouts', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, amount_won, bank_name, account_number, account_holder, status, failure_reason, created_at, updated_at
+       FROM payout_requests
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 30`,
+      [req.userId]
+    );
+    res.json({ payouts: result.rows });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 app.post('/api/studio/withdraw-creator', requireAuth, async (req: AuthedRequest, res) => {
   const MIN_PAYOUT_WON = 10000;
+  const bankName = String(req.body?.bank_name ?? '').trim().slice(0, 60);
+  const accountNumber = String(req.body?.account_number ?? '').trim().slice(0, 60);
+  const accountHolder = String(req.body?.account_holder ?? '').trim().slice(0, 60);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -1430,13 +1451,23 @@ app.post('/api/studio/withdraw-creator', requireAuth, async (req: AuthedRequest,
        RETURNING ${USER_PUBLIC_COLUMNS}`,
       [req.userId]
     );
+    const payoutRes = await client.query(
+      `INSERT INTO payout_requests (user_id, amount_won, bank_name, account_number, account_holder, status)
+       VALUES ($1, $2, $3, $4, $5, 'pending')
+       RETURNING id, amount_won, bank_name, account_number, account_holder, status, failure_reason, created_at, updated_at`,
+      [req.userId, earnings, bankName, accountNumber, accountHolder]
+    );
     await client.query(
       `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
-       VALUES ($1, 'creator_withdraw', $2, '크리에이터 Day-1 수익 출금 신청')`,
+       VALUES ($1, 'creator_withdraw', $2, '크리에이터 Day-1 수익 출금 신청 (검토 대기)')`,
       [req.userId, -earnings]
     );
     await client.query('COMMIT');
-    res.json({ user: updated.rows[0], withdrawnWon: earnings });
+    res.json({
+      user: updated.rows[0],
+      withdrawnWon: earnings,
+      payoutRequest: payoutRes.rows[0],
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     res.status(500).json({ error: String(err) });
