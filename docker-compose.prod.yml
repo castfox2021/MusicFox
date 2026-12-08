@@ -31,6 +31,12 @@ services:
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-}
+      APPLE_IAP_SHARED_SECRET: ${APPLE_IAP_SHARED_SECRET:-}
+      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-com.castfox.musicfox}
+      APPLE_IAP_PRODUCT_ID: ${APPLE_IAP_PRODUCT_ID:-musicfox_premium_monthly}
+      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_PLAY_PACKAGE_NAME: ${GOOGLE_PLAY_PACKAGE_NAME:-com.castfox.musicfox}
+      GOOGLE_PLAY_PRODUCT_ID: ${GOOGLE_PLAY_PRODUCT_ID:-musicfox_premium_monthly}
     volumes:
       - media_data:/app/media
 

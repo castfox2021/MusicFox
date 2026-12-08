@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:path_provider/path_provider.dart';
@@ -11,6 +13,9 @@ import 'offline_download_service.dart';
 class MusicFoxAudioService {
   final AudioPlayer _player = AudioPlayer();
   bool _initialized = false;
+  VoidCallback? onTrackCompleted;
+  StreamSubscription<PlayerState>? _stateSub;
+  bool _completionDispatched = false;
 
   AudioPlayer get player => _player;
 
@@ -18,6 +23,16 @@ class MusicFoxAudioService {
     if (_initialized) return;
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
+    _stateSub = _player.playerStateStream.listen((state) {
+      if (state.processingState == ProcessingState.completed) {
+        if (!_completionDispatched) {
+          _completionDispatched = true;
+          onTrackCompleted?.call();
+        }
+      } else {
+        _completionDispatched = false;
+      }
+    });
     _initialized = true;
   }
 
@@ -73,6 +88,7 @@ class MusicFoxAudioService {
   }
 
   Future<void> dispose() async {
+    await _stateSub?.cancel();
     await _player.dispose();
   }
 

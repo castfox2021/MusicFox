@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../models/music_models.dart';
+import 'offline_download_service.dart';
 
 class MusicFoxApiService {
   // Production domain: https://musicfox.live/api
@@ -91,6 +92,14 @@ class MusicFoxApiService {
         }
       }
     } catch (_) {}
+    final offline = await OfflineDownloadService.getOfflineTracks();
+    if (offline.isNotEmpty) {
+      final offlineIds = offline.map((t) => t.id).toSet();
+      return [
+        ...offline,
+        ...fallbackTracks.where((t) => !offlineIds.contains(t.id)),
+      ];
+    }
     return fallbackTracks;
   }
 
@@ -454,6 +463,53 @@ class MusicFoxApiService {
         },
         body: jsonEncode({'amount_fp': amountFp}),
       );
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<String?> startPlaySession(String trackId, String? jwt) async {
+    try {
+      final headers = <String, String>{};
+      if (jwt != null && jwt.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $jwt';
+      }
+      final res = await http
+          .post(Uri.parse('$baseUrl/tracks/$trackId/play-start'), headers: headers)
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data['play_session_token']?.toString();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> recordPlay({
+    required String trackId,
+    required int listenedSec,
+    bool isMuted = false,
+    String? playSessionToken,
+    String? jwt,
+  }) async {
+    try {
+      final headers = <String, String>{'Content-Type': 'application/json'};
+      if (jwt != null && jwt.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $jwt';
+      }
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/tracks/$trackId/play'),
+            headers: headers,
+            body: jsonEncode({
+              'listened_sec': listenedSec,
+              'is_muted': isMuted,
+              if (playSessionToken != null) 'play_session_token': playSessionToken,
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
       if (res.statusCode == 200) {
         return jsonDecode(res.body) as Map<String, dynamic>;
       }

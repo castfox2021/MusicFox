@@ -70,8 +70,35 @@ class Track {
       secondaryColor: _parseColor(json['secondary_color'], const Color(0xFF2B1055)),
       earningsWon: (json['earnings_won'] as num?)?.toInt() ?? 0,
       adImpressions: (json['ad_impressions'] as num?)?.toInt() ?? 0,
+      lyrics: (json['lyrics'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'album': album,
+        'genre': genre,
+        'duration_sec': durationSec,
+        'is_ai_generated': isAiGenerated,
+        'ai_tool': aiTool,
+        'ai_prompt': aiPrompt,
+        'audio_url': audioUrl,
+        'video_url': videoUrl,
+        'thumbnail_url': thumbnailUrl,
+        'audio_key': audioKey,
+        'video_key': videoKey,
+        'thumbnail_key': thumbnailKey,
+        'lyrics': lyrics,
+        'accent_color': '#${accentColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
+        'secondary_color': '#${secondaryColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
+        'earnings_won': earningsWon,
+        'ad_impressions': adImpressions,
+      };
 
   static Color _parseColor(dynamic hex, Color fallback) {
     if (hex is String && hex.startsWith('#') && hex.length == 7) {

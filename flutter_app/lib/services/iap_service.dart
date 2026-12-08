@@ -44,6 +44,7 @@ class MusicFoxIapService {
       if (purchase.status == PurchaseStatus.pending) {
         continue;
       }
+      var shouldComplete = true;
       if (purchase.status == PurchaseStatus.error) {
         _onResult?.call(
           success: false,
@@ -66,6 +67,8 @@ class MusicFoxIapService {
             user: res['user'] as Map<String, dynamic>?,
           );
         } else {
+          // Keep purchase pending in store queue so user can retry/restore after transient failure
+          shouldComplete = false;
           _onResult?.call(
             success: false,
             message: res?['error']?.toString() ?? '영수증 서버 검증에 실패했습니다.',
@@ -73,7 +76,7 @@ class MusicFoxIapService {
         }
       }
 
-      if (purchase.pendingCompletePurchase) {
+      if (shouldComplete && purchase.pendingCompletePurchase) {
         await _iap.completePurchase(purchase);
       }
     }

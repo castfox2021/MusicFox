@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type express from 'express';
 import jwt from 'jsonwebtoken';
 
@@ -33,6 +34,7 @@ export function verifyAuthToken(token: string): AuthPayload | null {
 
 export interface PlaySessionPayload {
   kind: 'play_session';
+  jti: string;
   trackId: string;
   userId: string | null;
   startedAt: number;
@@ -45,6 +47,7 @@ export function signPlaySessionToken(params: {
 }): string {
   const payload: PlaySessionPayload = {
     kind: 'play_session',
+    jti: crypto.randomUUID(),
     trackId: params.trackId,
     userId: params.userId,
     startedAt: params.startedAt ?? Date.now(),
@@ -52,23 +55,30 @@ export function signPlaySessionToken(params: {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '6h' });
 }
 
+export function verifyPlaySessionTokenDetails(
+  token: unknown,
+  expected: { trackId: string; userId: string | null; minElapsedMs?: number }
+): { valid: boolean; jti?: string } {
+  if (typeof token !== 'string' || !token) return { valid: false };
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as PlaySessionPayload;
+    if (decoded.kind !== 'play_session' || !decoded.jti) return { valid: false };
+    if (decoded.trackId !== expected.trackId) return { valid: false };
+    if ((decoded.userId ?? null) !== (expected.userId ?? null)) return { valid: false };
+    const minElapsed = expected.minElapsedMs ?? 25_000;
+    const elapsed = Date.now() - decoded.startedAt;
+    if (!Number.isFinite(elapsed) || elapsed < minElapsed) return { valid: false };
+    return { valid: true, jti: decoded.jti };
+  } catch {
+    return { valid: false };
+  }
+}
+
 export function verifyPlaySessionToken(
   token: unknown,
   expected: { trackId: string; userId: string | null; minElapsedMs?: number }
 ): boolean {
-  if (typeof token !== 'string' || !token) return false;
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as PlaySessionPayload;
-    if (decoded.kind !== 'play_session') return false;
-    if (decoded.trackId !== expected.trackId) return false;
-    if ((decoded.userId ?? null) !== (expected.userId ?? null)) return false;
-    const minElapsed = expected.minElapsedMs ?? 25_000;
-    const elapsed = Date.now() - decoded.startedAt;
-    if (!Number.isFinite(elapsed) || elapsed < minElapsed) return false;
-    return true;
-  } catch {
-    return false;
-  }
+  return verifyPlaySessionTokenDetails(token, expected).valid;
 }
 
 export function requireAuth(

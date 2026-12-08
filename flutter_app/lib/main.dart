@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -71,6 +72,9 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
 
   int _playCountSinceInterstitial = 0;
   int _playRequestSeq = 0;
+  String? _playSessionToken;
+  String? _creditedTrackId;
+  StreamSubscription<Duration>? _positionSub;
   AdConfig _adConfig = const AdConfig();
 
   UserAccount _user = const UserAccount(
@@ -88,6 +92,19 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     _loadAdConfig();
     _restoreSession();
     _loadBannerAd();
+    _audioService.onTrackCompleted = _playNext;
+    _positionSub = _audioService.player.positionStream.listen((pos) {
+      if (pos.inSeconds >= 30 && _creditedTrackId != _currentTrack.id) {
+        final trackId = _currentTrack.id;
+        _creditedTrackId = trackId;
+        _api.recordPlay(
+          trackId: trackId,
+          listenedSec: pos.inSeconds,
+          playSessionToken: _playSessionToken,
+          jwt: _authToken,
+        );
+      }
+    });
     if (!_user.isAdExempt(_adConfig) && _adConfig.interstitialMode != 'off') {
       AdMobService.loadInterstitialAd();
     }
@@ -212,6 +229,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     _bannerAd?.dispose();
     AdMobService.disposeInterstitialAd();
     _iapService.dispose();
+    _positionSub?.cancel();
     _audioService.dispose();
     super.dispose();
   }
@@ -227,6 +245,8 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
 
   Future<void> _playTrack(Track track) async {
     final requestSeq = ++_playRequestSeq;
+    _playSessionToken = null;
+    _creditedTrackId = null;
     final adExempt = _user.isAdExempt(_adConfig);
     setState(() {
       _currentTrack = track;
@@ -236,6 +256,16 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         _playCountSinceInterstitial += 1;
       }
     });
+    _api.startPlaySession(track.id, _authToken).then((token) {
+      if (mounted && requestSeq == _playRequestSeq && token != null) {
+        _playSessionToken = token;
+      }
+    });
+    _api.recordPlay(
+      trackId: track.id,
+      listenedSec: 0,
+      jwt: _authToken,
+    );
     if (!adExempt &&
         _adConfig.interstitialMode != 'off' &&
         _playCountSinceInterstitial >= _adConfig.interstitialIntervalTracks) {
@@ -333,10 +363,11 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           }
           final result = await _api.tipTrack(_currentTrack.id, 10, _authToken!);
           if (!mounted) return;
-          if (result != null && result['ok'] == true) {
+          final updatedUser = result?['user'] as Map<String, dynamic>?;
+          if (updatedUser != null) {
             setState(() {
               _user = _user.copyWith(
-                foxPoints: (result['remaining_fp'] as num?)?.toInt() ??
+                foxPoints: (updatedUser['fox_points'] as num?)?.toInt() ??
                     (_user.foxPoints - 10),
               );
             });

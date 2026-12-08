@@ -79,14 +79,21 @@ export function parseGooglePlaySubscriptionV2(
     lineItems?: Array<{ expiryTime?: string; productId?: string }>;
   },
   purchaseToken: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  expectedProductId = process.env.GOOGLE_PLAY_PRODUCT_ID || 'musicfox_premium_monthly'
 ): GooglePlayVerificationResult {
   const state = data.subscriptionState ?? '';
-  const activeStates = new Set([
+  // CANCELED stays active until expiryTime per Google Play Billing subscription lifecycle
+  const allowedStates = new Set([
     'SUBSCRIPTION_STATE_ACTIVE',
     'SUBSCRIPTION_STATE_IN_GRACE_PERIOD',
+    'SUBSCRIPTION_STATE_CANCELED',
   ]);
-  const expiryIso = data.lineItems?.[0]?.expiryTime;
+  const lineItems = data.lineItems ?? [];
+  const matchingItem =
+    lineItems.find((item) => item.productId === expectedProductId) ??
+    (lineItems[0] && !lineItems[0].productId ? lineItems[0] : undefined);
+  const expiryIso = matchingItem?.expiryTime;
   const expiryMs = expiryIso ? Date.parse(expiryIso) : 0;
   const tokenHash = crypto
     .createHash('sha256')
@@ -95,7 +102,16 @@ export function parseGooglePlaySubscriptionV2(
     .slice(0, 32);
   const baseOrderId = data.latestOrderId?.split('..')[0] || tokenHash;
 
-  if (!activeStates.has(state)) {
+  if (!matchingItem) {
+    return {
+      active: false,
+      externalSubId: `gp_${baseOrderId}`,
+      expiryDate: new Date(0),
+      reason: `Google Play product mismatch (expected ${expectedProductId})`,
+    };
+  }
+
+  if (!allowedStates.has(state)) {
     return {
       active: false,
       externalSubId: `gp_${baseOrderId}`,
@@ -150,7 +166,7 @@ export async function verifyGooglePlaySubscription(params: {
   const pkg =
     params.packageName ||
     process.env.GOOGLE_PLAY_PACKAGE_NAME ||
-    'com.musicfox.app';
+    'com.castfox.musicfox';
   const subResp = await fetch(
     `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(pkg)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(params.purchaseToken)}`,
     {

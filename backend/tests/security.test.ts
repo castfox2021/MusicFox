@@ -5,6 +5,11 @@ import { verifyWebhookHmac } from '../src/payments.js';
 import { signPlaySessionToken, verifyPlaySessionToken } from '../src/auth.js';
 import { parseGooglePlaySubscriptionV2 } from '../src/googlePlay.js';
 import {
+  isJwsToken,
+  validateStoreKit2Payload,
+  verifyAppleStoreKit2Jws,
+} from '../src/appleIap.js';
+import {
   resolveSafeLocalPath,
   signLocalStream,
   signLocalUpload,
@@ -74,7 +79,7 @@ describe('Security & Storage Invariants', () => {
     assert.equal(verifyPlaySessionToken(tooFastToken, { trackId: 'trk-1', userId: 'usr-1' }), false);
   });
 
-  it('parseGooglePlaySubscriptionV2 validates active, expired, and cancelled states', () => {
+  it('parseGooglePlaySubscriptionV2 validates active, canceled-before-expiry, product mismatch, and expired states', () => {
     const nowMs = Date.now();
     const futureIso = new Date(nowMs + 86400_000).toISOString();
     const pastIso = new Date(nowMs - 86400_000).toISOString();
@@ -83,7 +88,7 @@ describe('Security & Storage Invariants', () => {
       {
         subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
         latestOrderId: 'GPA.1234-5678..0',
-        lineItems: [{ expiryTime: futureIso }],
+        lineItems: [{ expiryTime: futureIso, productId: 'musicfox_premium_monthly' }],
       },
       'tok_abc',
       nowMs
@@ -91,26 +96,81 @@ describe('Security & Storage Invariants', () => {
     assert.equal(active.active, true);
     assert.equal(active.externalSubId, 'gp_GPA.1234-5678');
 
-    const expired = parseGooglePlaySubscriptionV2(
+    const canceledButUnexpired = parseGooglePlaySubscriptionV2(
+      {
+        subscriptionState: 'SUBSCRIPTION_STATE_CANCELED',
+        latestOrderId: 'GPA.1234-5678..0',
+        lineItems: [{ expiryTime: futureIso, productId: 'musicfox_premium_monthly' }],
+      },
+      'tok_abc',
+      nowMs
+    );
+    assert.equal(canceledButUnexpired.active, true);
+
+    const wrongProduct = parseGooglePlaySubscriptionV2(
       {
         subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
         latestOrderId: 'GPA.1234-5678..0',
-        lineItems: [{ expiryTime: pastIso }],
+        lineItems: [{ expiryTime: futureIso, productId: 'other_cheap_product' }],
+      },
+      'tok_abc',
+      nowMs
+    );
+    assert.equal(wrongProduct.active, false);
+
+    const expired = parseGooglePlaySubscriptionV2(
+      {
+        subscriptionState: 'SUBSCRIPTION_STATE_CANCELED',
+        latestOrderId: 'GPA.1234-5678..0',
+        lineItems: [{ expiryTime: pastIso, productId: 'musicfox_premium_monthly' }],
       },
       'tok_abc',
       nowMs
     );
     assert.equal(expired.active, false);
+  });
 
-    const cancelled = parseGooglePlaySubscriptionV2(
+  it('StoreKit 2 JWS detection and payload validation enforce bundleId, productId, revocation, and expiry', () => {
+    assert.equal(isJwsToken('hdr.payload.sig'), true);
+    assert.equal(isJwsToken('base64legacyreceipt=='), false);
+
+    const nowMs = Date.now();
+    const valid = validateStoreKit2Payload(
       {
-        subscriptionState: 'SUBSCRIPTION_STATE_CANCELED',
-        latestOrderId: 'GPA.1234-5678..0',
-        lineItems: [{ expiryTime: futureIso }],
+        bundleId: 'com.castfox.musicfox',
+        productId: 'musicfox_premium_monthly',
+        originalTransactionId: '200000012345',
+        expiresDate: nowMs + 86400_000,
       },
-      'tok_abc',
-      nowMs
+      { nowMs }
     );
-    assert.equal(cancelled.active, false);
+    assert.equal(valid.valid, true);
+    assert.equal(valid.externalSubId, 'ios_200000012345');
+
+    const wrongProd = validateStoreKit2Payload(
+      {
+        bundleId: 'com.castfox.musicfox',
+        productId: 'wrong_product',
+        originalTransactionId: '200000012345',
+        expiresDate: nowMs + 86400_000,
+      },
+      { nowMs }
+    );
+    assert.equal(wrongProd.valid, false);
+
+    const revoked = validateStoreKit2Payload(
+      {
+        bundleId: 'com.castfox.musicfox',
+        productId: 'musicfox_premium_monthly',
+        originalTransactionId: '200000012345',
+        expiresDate: nowMs + 86400_000,
+        revocationDate: nowMs - 1000,
+      },
+      { nowMs }
+    );
+    assert.equal(revoked.valid, false);
+
+    const forgedJws = verifyAppleStoreKit2Jws('invalid.jws.token');
+    assert.equal(forgedJws.valid, false);
   });
 });

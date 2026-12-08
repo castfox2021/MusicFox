@@ -9,9 +9,10 @@ import {
   requireAuth,
   signAuthToken,
   signPlaySessionToken,
-  verifyPlaySessionToken,
+  verifyPlaySessionTokenDetails,
   type AuthedRequest,
 } from './auth.js';
+import { isJwsToken, verifyAppleStoreKit2Jws } from './appleIap.js';
 import {
   verifyAppleIdToken,
   verifyGoogleIdToken,
@@ -1106,6 +1107,16 @@ app.post('/api/tracks/:trackId/tip', requireAuth, async (req: AuthedRequest, res
       return;
     }
 
+    const trackCheck = await client.query(
+      `SELECT creator_user_id, title FROM tracks WHERE id::text = $1 FOR UPDATE`,
+      [req.params.trackId]
+    );
+    if ((trackCheck.rowCount ?? 0) === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Track not found' });
+      return;
+    }
+
     const updatedSender = await client.query(
       `UPDATE users SET fox_points = fox_points - $2 WHERE id = $1
        RETURNING ${USER_PUBLIC_COLUMNS}`,
@@ -1163,7 +1174,7 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
   const listenedSec = Number.isFinite(rawListened) ? Math.max(0, Math.min(3600, rawListened)) : 0;
   const isMuted = Boolean(req.body?.is_muted ?? false);
   const userId = req.userId ?? null;
-  const hasValidSession = verifyPlaySessionToken(req.body?.play_session_token, {
+  const sessionCheck = verifyPlaySessionTokenDetails(req.body?.play_session_token, {
     trackId: String(req.params.trackId),
     userId,
     minElapsedMs: 25_000,
@@ -1175,7 +1186,11 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
     await client.query('BEGIN');
 
     let withinCooldown = true;
+    let sessionUnused = false;
     if (userId && listenedSec >= 30 && !isMuted) {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `play:${userId}:${req.params.trackId}`,
+      ]);
       const cooldownRes = await client.query(
         `SELECT 1 FROM play_events
          WHERE user_id = $1
@@ -1187,6 +1202,17 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
         [userId, req.params.trackId]
       );
       withinCooldown = (cooldownRes.rowCount ?? 0) > 0;
+
+      if (!withinCooldown && sessionCheck.valid && sessionCheck.jti) {
+        const consumeRes = await client.query(
+          `INSERT INTO consumed_play_sessions (jti)
+           VALUES ($1)
+           ON CONFLICT (jti) DO NOTHING
+           RETURNING jti`,
+          [sessionCheck.jti]
+        );
+        sessionUnused = (consumeRes.rowCount ?? 0) > 0;
+      }
     }
 
     await client.query(
@@ -1197,7 +1223,7 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
 
     let creatorCreditedWon = 0;
 
-    if (userId && listenedSec >= 30 && !isMuted && !withinCooldown && hasValidSession) {
+    if (userId && listenedSec >= 30 && !isMuted && !withinCooldown && sessionUnused) {
       const trkRes = await client.query(
         `UPDATE tracks
          SET plays_count = plays_count + 1,
@@ -1288,6 +1314,23 @@ app.post('/api/ads/complete', requireAuth, async (req: AuthedRequest, res) => {
         : adConfig.rewarded_ad_fp;
 
     await client.query('BEGIN');
+
+    if (isLoggedIn) {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `ad:${req.userId}`,
+      ]);
+      const recheck = await checkAdRewardEligibility({
+        userId: req.userId!,
+        isMuted: Boolean(is_muted),
+        watchedSec: Number(watched_sec),
+        minWatchedSec: ad_type === 'interstitial' ? 1 : 5,
+      });
+      if (!recheck.allowed) {
+        await client.query('ROLLBACK');
+        res.status(429).json({ error: recheck.reason, reward_fp: 0 });
+        return;
+      }
+    }
 
     const listenerRewardFp = isLoggedIn ? rewardAmount : 0;
     await client.query(
@@ -1528,6 +1571,23 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
 
   try {
     if (platform === 'ios') {
+      const tokenStr = String(receiptToken);
+      if (isJwsToken(tokenStr)) {
+        const jwsResult = verifyAppleStoreKit2Jws(tokenStr);
+        if (!jwsResult.valid) {
+          res.status(402).json({ error: jwsResult.reason ?? 'Invalid Apple StoreKit 2 JWS' });
+          return;
+        }
+        const user = await activatePremiumSubscription({
+          userId: req.userId!,
+          provider: 'apple_iap',
+          externalSubId: jwsResult.externalSubId,
+          currentPeriodEnd: jwsResult.expiresDate,
+        });
+        res.json({ ok: true, user });
+        return;
+      }
+
       const secret = process.env.APPLE_IAP_SHARED_SECRET;
       if (!secret) {
         res.status(501).json({
@@ -1540,7 +1600,7 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            'receipt-data': String(receiptToken),
+            'receipt-data': tokenStr,
             password: secret,
             'exclude-old-transactions': true,
           }),
@@ -1548,6 +1608,7 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
         return (await resp.json()) as {
           status?: number;
           latest_receipt_info?: Array<{
+            product_id?: string;
             transaction_id?: string;
             original_transaction_id?: string;
             expires_date_ms?: string;
@@ -1563,9 +1624,11 @@ app.post('/api/payments/verify-iap', requireAuth, async (req: AuthedRequest, res
         res.status(402).json({ error: `Invalid Apple receipt (status: ${data.status})` });
         return;
       }
-      const receipts = (data.latest_receipt_info ?? []).slice().sort(
-        (a, b) => Number(b.expires_date_ms ?? 0) - Number(a.expires_date_ms ?? 0)
-      );
+      const expectedAppleProduct =
+        process.env.APPLE_IAP_PRODUCT_ID ?? 'musicfox_premium_monthly';
+      const receipts = (data.latest_receipt_info ?? [])
+        .filter((r) => !r.product_id || r.product_id === expectedAppleProduct)
+        .sort((a, b) => Number(b.expires_date_ms ?? 0) - Number(a.expires_date_ms ?? 0));
       const latest = receipts[0];
       const expiresMs = Number(latest?.expires_date_ms ?? 0);
       if (!latest || latest.cancellation_date_ms || !Number.isFinite(expiresMs) || expiresMs <= Date.now()) {

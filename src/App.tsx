@@ -138,6 +138,8 @@ export function App() {
   const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
   const playRequestIdRef = useRef(0);
   const playSessionTokenRef = useRef<string | null>(null);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
   const currentUserIdRef = useRef<string | undefined>(undefined);
   currentUserIdRef.current = user.id;
 
@@ -296,27 +298,32 @@ export function App() {
 
   const maybeCredit30sPlay = (sec: number) => {
     if (sec >= 30 && creditedPlayTrackId !== currentTrack.id && !muted) {
-      setCreditedPlayTrackId(currentTrack.id);
+      const targetTrackId = currentTrack.id;
+      const targetTitle = currentTrack.title;
+      const isUploadedByUser = Boolean(currentTrack.uploadedByUser);
+      setCreditedPlayTrackId(targetTrackId);
       void apiRecordPlay({
-        trackId: currentTrack.id,
+        trackId: targetTrackId,
         listenedSec: sec,
         isMuted: muted,
         playSessionToken: playSessionTokenRef.current,
+      }).then((res) => {
+        const credited = res?.creatorCreditedWon ?? 0;
+        if (credited > 0 && isUploadedByUser) {
+          setUser((u) => ({
+            ...u,
+            creatorEarningsWon: u.creatorEarningsWon + credited,
+          }));
+          setTracks((list) =>
+            list.map((t) =>
+              t.id === targetTrackId
+                ? { ...t, earningsWon: (t.earningsWon ?? 0) + credited }
+                : t
+            )
+          );
+          showToast(`"${targetTitle}" 30초 완청! Day-1 수익 +₩${credited} 적립`);
+        }
       });
-      if (currentTrack.uploadedByUser) {
-        setUser((u) => ({
-          ...u,
-          creatorEarningsWon: u.creatorEarningsWon + 12,
-        }));
-        setTracks((list) =>
-          list.map((t) =>
-            t.id === currentTrack.id
-              ? { ...t, earningsWon: (t.earningsWon ?? 0) + 12 }
-              : t
-          )
-        );
-        showToast(`"${currentTrack.title}" 30초 완청! Day-1 수익 +₩12 적립`);
-      }
     }
   };
 
@@ -482,7 +489,7 @@ export function App() {
         const mediaChanged =
           (urls.audioUrl && urls.audioUrl !== track.audioUrl) ||
           (!track.audioUrl && urls.videoUrl && urls.videoUrl !== track.videoUrl);
-        if (mediaChanged) {
+        if (mediaChanged && isPlayingRef.current) {
           audioEngine.start(updatedTrack, 0);
         }
       });
