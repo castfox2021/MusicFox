@@ -141,6 +141,90 @@ app.get('/api/admin/ads', requireAdmin, async (_req, res) => {
   res.json(config);
 });
 
+app.get('/api/admin/payouts', requireAdmin, async (_req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT p.id, p.user_id, p.amount_won, p.bank_name, p.account_number, p.account_holder,
+              p.status, p.failure_reason, p.created_at, p.updated_at,
+              u.display_name, u.email
+       FROM payout_requests p
+       LEFT JOIN users u ON u.id = p.user_id
+       ORDER BY p.created_at DESC
+       LIMIT 100`
+    );
+    res.json({ payouts: result.rows });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.patch('/api/admin/payouts/:payoutId', requireAdmin, async (req, res) => {
+  const { status, failure_reason } = req.body ?? {};
+  if (status !== 'processing' && status !== 'paid' && status !== 'failed') {
+    res.status(400).json({ error: 'status must be processing, paid, or failed' });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existingRes = await client.query(
+      `SELECT id, user_id, amount_won, status
+       FROM payout_requests
+       WHERE id = $1
+       FOR UPDATE`,
+      [req.params.payoutId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Payout request not found' });
+      return;
+    }
+    if (existing.status === 'paid' || existing.status === 'failed') {
+      await client.query('ROLLBACK');
+      res.status(409).json({ error: `Payout already finalized (${existing.status})` });
+      return;
+    }
+
+    const reasonText =
+      status === 'failed'
+        ? String(failure_reason ?? '송금 실패로 인한 잔액 환원').slice(0, 200)
+        : '';
+
+    const updated = await client.query(
+      `UPDATE payout_requests
+       SET status = $2, failure_reason = $3, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [req.params.payoutId, status, reasonText]
+    );
+
+    if (status === 'failed') {
+      const refundWon = Number(existing.amount_won ?? 0);
+      if (refundWon > 0) {
+        await client.query(
+          `UPDATE users SET creator_earnings_won = creator_earnings_won + $2 WHERE id = $1`,
+          [existing.user_id, refundWon]
+        );
+        await client.query(
+          `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+           VALUES ($1, 'creator_withdraw', $2, $3)`,
+          [existing.user_id, refundWon, `출금 실패 환원 (+₩${refundWon.toLocaleString()})`]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+    res.json({ ok: true, payout: updated.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
+  }
+});
+
 app.put('/api/admin/ads', requireAdmin, async (req, res) => {
   const current = await getAdConfig();
   const body = req.body ?? {};

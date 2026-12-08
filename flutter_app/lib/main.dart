@@ -13,6 +13,7 @@ import 'services/admob_service.dart';
 import 'services/api_service.dart';
 import 'services/audio_player_service.dart';
 import 'services/iap_service.dart';
+import 'services/offline_download_service.dart';
 import 'widgets/expanded_player_sheet.dart';
 
 Future<void> main() async {
@@ -61,6 +62,8 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   int _tabIndex = 0;
   List<Track> _tracks = MusicFoxApiService.fallbackTracks;
   List<Track> _recommendedTracks = [];
+  List<Track> _offlineTracks = [];
+  List<Map<String, dynamic>> _playlists = [];
   String _searchQuery = '';
   List<Track> _searchResults = [];
   Track _currentTrack = MusicFoxApiService.fallbackTracks.first;
@@ -94,6 +97,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   void initState() {
     super.initState();
     _loadTracks();
+    _loadOfflineTracks();
     _loadRecommendations();
     _loadAdConfig();
     _restoreSession();
@@ -173,6 +177,25 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   Future<void> _syncLikes(String jwt) async {
+    final lib = await _api.fetchLibrary(jwt);
+    if (!mounted) return;
+    if (lib != null) {
+      final likes = (lib['likedTrackIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [];
+      final playlists = (lib['playlists'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .toList() ??
+          [];
+      setState(() {
+        _likedTrackIds
+          ..clear()
+          ..addAll(likes);
+        _playlists = playlists;
+      });
+      return;
+    }
     final ids = await _api.fetchLikedTrackIds(jwt);
     if (!mounted) return;
     setState(() {
@@ -180,6 +203,12 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         ..clear()
         ..addAll(ids);
     });
+  }
+
+  Future<void> _loadOfflineTracks() async {
+    final offline = await OfflineDownloadService.getOfflineTracks();
+    if (!mounted) return;
+    setState(() => _offlineTracks = offline);
   }
 
   Future<void> _logout() async {
@@ -1446,13 +1475,15 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
       body: Column(
         children: [
           Expanded(
-            child: _tabIndex == 3
+            child: _tabIndex == 4
                 ? _buildStudioView()
-                : _tabIndex == 2
-                    ? _buildExploreView()
-                    : _tabIndex == 1
-                        ? _buildSamplesView()
-                        : _buildHomeView(),
+                : _tabIndex == 3
+                    ? _buildLibraryView()
+                    : _tabIndex == 2
+                        ? _buildExploreView()
+                        : _tabIndex == 1
+                            ? _buildSamplesView()
+                            : _buildHomeView(),
           ),
           if (_isBannerLoaded && _bannerAd != null && _user.tier == MembershipTier.free)
             SizedBox(
@@ -1506,6 +1537,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
           BottomNavigationBarItem(icon: Icon(Icons.home), label: '홈'),
           BottomNavigationBarItem(icon: Icon(Icons.play_circle_outline), label: '샘플'),
           BottomNavigationBarItem(icon: Icon(Icons.explore), label: '둘러보기'),
+          BottomNavigationBarItem(icon: Icon(Icons.library_music), label: '보관함'),
           BottomNavigationBarItem(icon: Icon(Icons.monetization_on), label: '내 수익'),
         ],
       ),
@@ -1791,6 +1823,163 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         ),
       ],
     );
+  }
+
+  Widget _buildLibraryView() {
+    final likedTracks =
+        _tracks.where((t) => _likedTrackIds.contains(t.id)).toList();
+    return RefreshIndicator(
+      onRefresh: () async {
+        await _loadOfflineTracks();
+        if (_authToken != null) {
+          await _syncLikes(_authToken!);
+        }
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                '내 보관함',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              if (_authToken != null)
+                TextButton.icon(
+                  onPressed: _openCreatePlaylistDialog,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('새 재생목록'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '오프라인 저장된 음악',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          if (_offlineTracks.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text(
+                '저장된 오프라인 곡이 없습니다. 플레이어에서 다운로드할 수 있습니다.',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            )
+          else
+            ..._offlineTracks.map(
+              (t) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.download_done, color: Color(0xFF4ADE80)),
+                title: Text(t.title),
+                subtitle: Text(t.artist,
+                    style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.play_arrow),
+                  onPressed: () => _playTrack(t),
+                ),
+                onTap: () => _playTrack(t),
+              ),
+            ),
+          const SizedBox(height: 16),
+          const Text(
+            '좋아요 표시한 음악',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          if (likedTracks.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text(
+                '좋아요한 음악이 없습니다.',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            )
+          else
+            ...likedTracks.map(
+              (t) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.thumb_up, color: Color(0xFFFF4E45)),
+                title: Text(t.title),
+                subtitle: Text(t.artist,
+                    style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.play_arrow),
+                  onPressed: () => _playTrack(t),
+                ),
+                onTap: () => _playTrack(t),
+              ),
+            ),
+          const SizedBox(height: 16),
+          const Text(
+            '내 재생목록',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          if (_playlists.isEmpty)
+            const Text(
+              '만든 재생목록이 없습니다.',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            )
+          else
+            ..._playlists.map((pl) {
+              final ids = (pl['track_ids'] as List<dynamic>?)
+                      ?.map((e) => e.toString())
+                      .toList() ??
+                  [];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.queue_music, color: Colors.white70),
+                title: Text(pl['title']?.toString() ?? '재생목록'),
+                subtitle: Text('${ids.length}곡',
+                    style: const TextStyle(color: Colors.white60, fontSize: 12)),
+                onTap: () {
+                  if (ids.isEmpty) return;
+                  final first = _tracks.where((t) => ids.contains(t.id)).toList();
+                  if (first.isNotEmpty) {
+                    _playTrack(first.first);
+                  }
+                },
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openCreatePlaylistDialog() async {
+    final ctrl = TextEditingController();
+    final createdTitle = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A1A),
+        title: const Text('새 재생목록 만들기'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: '재생목록 이름'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('만들기'),
+          ),
+        ],
+      ),
+    );
+    if (createdTitle == null || createdTitle.isEmpty || _authToken == null) return;
+    final pl = await _api.createPlaylist(createdTitle, _authToken!);
+    if (pl != null && mounted) {
+      await _syncLikes(_authToken!);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('"$createdTitle" 재생목록이 생성되었습니다.')),
+      );
+    }
   }
 
   Widget _buildStudioView() {

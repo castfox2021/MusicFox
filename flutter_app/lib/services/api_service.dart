@@ -553,6 +553,55 @@ class MusicFoxApiService {
     return null;
   }
 
+  Future<Map<String, dynamic>?> fetchLibrary(String jwt) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/me/library'),
+        headers: {'Authorization': 'Bearer $jwt'},
+      ).timeout(const Duration(seconds: 5));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> createPlaylist(String title, String jwt) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/me/playlists'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({'title': title, 'description': '모바일에서 만든 재생목록'}),
+      );
+      if (res.statusCode == 200 || res.statusCode == 201) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<bool> addTrackToPlaylist(
+    String playlistId,
+    String trackId,
+    String jwt,
+  ) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/me/playlists/$playlistId/tracks'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwt',
+        },
+        body: jsonEncode({'trackId': trackId}),
+      );
+      return res.statusCode == 200;
+    } catch (_) {}
+    return false;
+  }
+
   Future<List<Track>> searchTracks(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return [];
