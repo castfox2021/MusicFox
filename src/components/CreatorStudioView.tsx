@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv, Receipt } from 'lucide-react';
+import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv, Receipt, Trash2 } from 'lucide-react';
 import type { Track, UserAccount } from '../types/music';
 import { Artwork } from './Artwork';
 import { apiFetchPayouts, apiGetLedger, type ApiLedgerItem, type ApiPayoutRequest } from '../services/api';
@@ -18,6 +18,7 @@ interface CreatorStudioViewProps {
     account_holder: string;
   }) => void;
   onAppealTrack?: (track: Track, note: string) => void;
+  onDeleteTrack?: (track: Track) => void;
 }
 
 export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
@@ -30,12 +31,14 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   onRedeemPoints,
   onWithdrawCreator,
   onAppealTrack,
+  onDeleteTrack,
 }) => {
   const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
   const [payouts, setPayouts] = useState<ApiPayoutRequest[]>([]);
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
   const [appealTarget, setAppealTarget] = useState<Track | null>(null);
   const [appealNote, setAppealNote] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<Track | null>(null);
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
@@ -310,13 +313,26 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <div className="text-sm font-bold text-[#ff6b63] tabular-nums">
-                    ₩{(track.earningsWon ?? 0).toLocaleString()}
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="text-right">
+                    <div className="text-sm font-bold text-[#ff6b63] tabular-nums">
+                      ₩{(track.earningsWon ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-[#aaaaaa] tabular-nums">
+                      광고 {(track.adImpressions ?? 0).toLocaleString()}회 노출
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#aaaaaa] tabular-nums">
-                    광고 {(track.adImpressions ?? 0).toLocaleString()}회 노출
-                  </div>
+                  {track.uploadedByUser && onDeleteTrack && (
+                    <button
+                      type="button"
+                      title="곡 삭제"
+                      aria-label={`${track.title} 삭제`}
+                      onClick={() => setDeleteTarget(track)}
+                      className="p-2 rounded-full text-[#aaaaaa] hover:text-red-400 hover:bg-red-500/15 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -519,6 +535,40 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                 className="px-4 py-2 rounded-full bg-[#ff4e45] hover:opacity-90 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
               >
                 재검수 요청 접수
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteTarget && onDeleteTrack && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="트랙 삭제 확인"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#1a1a1a] border border-white/15 p-6 space-y-4">
+            <h3 className="text-lg font-bold text-white">업로드한 곡 삭제</h3>
+            <p className="text-xs text-[#cccccc] leading-relaxed">
+              <span className="text-white font-semibold">&ldquo;{deleteTarget.title}&rdquo;</span>을(를) 영구적으로 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteTrack(deleteTarget);
+                  setDeleteTarget(null);
+                }}
+                className="px-4 py-2 rounded-full bg-red-500 hover:bg-red-600 text-xs font-bold text-white cursor-pointer"
+              >
+                삭제하기
               </button>
             </div>
           </div>

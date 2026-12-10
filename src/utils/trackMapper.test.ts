@@ -117,4 +117,35 @@ describe('mapApiTrackRow', () => {
     const withMine = mergeMyTracks(merged, [{ ...myPending, moderationStatus: 'rejected' }]);
     expect(withMine.find((t) => t.id === 'db-mine')?.moderationStatus).toBe('rejected');
   });
+
+  it('deduplicates local seed tracks when a DB track shares the same title and artist', () => {
+    const localSeed = mapApiTrackRow({
+      id: 'trk-1',
+      title: '새벽 두 시의 여우',
+      artist: 'Fox Noir',
+      album: 'Neon Seoul',
+      genre: '신스팝',
+      moods: ['새벽'],
+      duration_sec: 195,
+      is_ai_generated: true,
+    });
+    const dbDuplicate = mapApiTrackRow({
+      id: 'uuid-db-1',
+      title: '새벽 두 시의 여우',
+      artist: 'Fox Noir',
+      album: 'Neon Seoul',
+      genre: '신스팝',
+      moods: ['새벽'],
+      duration_sec: 195,
+      is_ai_generated: true,
+    });
+
+    const merged = mergeRefreshedCatalogTracks(
+      [localSeed],
+      [dbDuplicate],
+      new Set(['trk-1'])
+    );
+
+    expect(merged.map((t) => t.id)).toEqual(['uuid-db-1']);
+  });
 });

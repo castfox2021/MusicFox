@@ -9,20 +9,25 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Search,
   ShieldCheck,
+  Users,
   XCircle,
 } from 'lucide-react';
 import {
   apiAdminFetchPayouts,
   apiAdminFetchReports,
   apiAdminFetchTracks,
+  apiAdminFetchUsers,
   apiAdminModerateTrack,
   apiAdminResolveReport,
+  apiAdminSetUserRole,
   apiAdminUpdatePayout,
   apiGetPlaybackUrls,
   type ApiAdminPayout,
   type ApiAdminReport,
   type ApiAdminTrack,
+  type ApiAdminUser,
 } from '../services/api';
 import { Artwork } from './Artwork';
 
@@ -51,7 +56,7 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
   const [keyInput, setKeyInput] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [subTab, setSubTab] = useState<'tracks' | 'reports' | 'payouts'>('tracks');
+  const [subTab, setSubTab] = useState<'tracks' | 'reports' | 'payouts' | 'users'>('tracks');
 
   const [trackStatusFilter, setTrackStatusFilter] = useState<
     'pending' | 'approved' | 'rejected' | 'all'
@@ -59,10 +64,12 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
   const [reportStatusFilter, setReportStatusFilter] = useState<
     'open' | 'reviewed' | 'dismissed' | 'all'
   >('open');
+  const [userSearch, setUserSearch] = useState('');
 
   const [tracks, setTracks] = useState<ApiAdminTrack[]>([]);
   const [reports, setReports] = useState<ApiAdminReport[]>([]);
   const [payouts, setPayouts] = useState<ApiAdminPayout[]>([]);
+  const [users, setUsers] = useState<ApiAdminUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [noteById, setNoteById] = useState<Record<string, string>>({});
   const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
@@ -112,7 +119,7 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
   };
 
   const loadTab = useCallback(
-    async (keyToUse: string, tab: 'tracks' | 'reports' | 'payouts') => {
+    async (keyToUse: string, tab: 'tracks' | 'reports' | 'payouts' | 'users') => {
       if (!keyToUse && !hasRoleAccess) return;
       setLoading(true);
       setAuthError(null);
@@ -138,7 +145,7 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
           }
           setUnlocked(true);
           setReports(res.data);
-        } else {
+        } else if (tab === 'payouts') {
           const res = await apiAdminFetchPayouts(keyToUse);
           if (!res.ok) {
             onNotify(`정산 요청 조회 실패: ${res.error}`);
@@ -146,12 +153,20 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
           }
           setUnlocked(true);
           setPayouts(res.data);
+        } else {
+          const res = await apiAdminFetchUsers(keyToUse, userSearch);
+          if (!res.ok) {
+            onNotify(`사용자 목록 조회 실패: ${res.error}`);
+            return;
+          }
+          setUnlocked(true);
+          setUsers(res.data);
         }
       } finally {
         setLoading(false);
       }
     },
-    [trackStatusFilter, reportStatusFilter, hasRoleAccess, onNotify]
+    [trackStatusFilter, reportStatusFilter, userSearch, hasRoleAccess, onNotify]
   );
 
   useEffect(() => {
@@ -184,6 +199,20 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
     setTracks([]);
     setReports([]);
     setPayouts([]);
+    setUsers([]);
+  };
+
+  const handleSetUserRole = async (
+    userId: string,
+    role: 'user' | 'moderator' | 'admin'
+  ) => {
+    const res = await apiAdminSetUserRole(adminKey, userId, role);
+    if (!res.ok) {
+      onNotify(`권한 변경 실패: ${res.error}`);
+      return;
+    }
+    onNotify(`사용자 권한을 "${role}"로 변경했습니다.`);
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
   };
 
   const handleModerateTrack = async (
@@ -336,6 +365,12 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
                   id: 'payouts',
                   label: '정산 요청',
                   icon: Coins,
+                  visible: canViewPayouts || Boolean(adminKey),
+                },
+                {
+                  id: 'users',
+                  label: '사용자 · 권한',
+                  icon: Users,
                   visible: canViewPayouts || Boolean(adminKey),
                 },
               ] as const
@@ -655,6 +690,84 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
                     )}
                   </div>
                 ))
+              )}
+            </div>
+          )}
+          {subTab === 'users' && (
+            <div className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void loadTab(adminKey, 'users');
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-[#888888] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="이메일 또는 닉네임 검색"
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-black/50 border border-white/15 text-xs text-white placeholder-[#666666]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-semibold hover:bg-white/90 cursor-pointer"
+                >
+                  검색
+                </button>
+              </form>
+
+              {users.length === 0 ? (
+                <div className="rounded-xl border border-white/10 bg-[#141414] p-6 text-sm text-[#aaaaaa]">
+                  조건에 맞는 사용자가 없습니다.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {users.map((u) => (
+                    <div
+                      key={u.id}
+                      className="rounded-xl border border-white/10 bg-[#141414] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 text-xs min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-white truncate">
+                            {u.display_name}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white/10 text-[#cccccc]">
+                            {u.role}
+                          </span>
+                          {u.email_verified && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                              이메일 인증됨
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[#aaaaaa] truncate">{u.email}</div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {(['user', 'moderator', 'admin'] as const).map((roleOption) => (
+                          <button
+                            key={roleOption}
+                            type="button"
+                            disabled={u.role === roleOption}
+                            onClick={() => void handleSetUserRole(u.id, roleOption)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                              u.role === roleOption
+                                ? 'bg-white text-black cursor-default'
+                                : 'bg-white/10 hover:bg-white/20 text-[#cccccc] cursor-pointer'
+                            }`}
+                          >
+                            {roleOption}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           )}

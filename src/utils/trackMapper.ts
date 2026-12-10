@@ -62,6 +62,10 @@ export function mapApiTrackRow(
   };
 }
 
+function trackIdentityKey(track: Pick<Track, 'title' | 'artist'>): string {
+  return `${track.title.trim().toLowerCase()}::${track.artist.trim().toLowerCase()}`;
+}
+
 export function mergeRefreshedCatalogTracks(
   prev: Track[],
   approvedTracks: Track[],
@@ -69,15 +73,20 @@ export function mergeRefreshedCatalogTracks(
   options?: { pruneUnlisted?: boolean }
 ): Track[] {
   const approvedById = new Map(approvedTracks.map((m) => [m.id, m]));
+  const approvedByIdentity = new Set(approvedTracks.map(trackIdentityKey));
   const prune = options?.pruneUnlisted ?? true;
   const updatedPrev = prev
-    .filter(
-      (t) =>
+    .filter((t) => {
+      if (seedIds.has(t.id) && !approvedById.has(t.id) && approvedByIdentity.has(trackIdentityKey(t))) {
+        return false;
+      }
+      return (
         !prune ||
         seedIds.has(t.id) ||
         Boolean(t.uploadedByUser) ||
         approvedById.has(t.id)
-    )
+      );
+    })
     .map((t) => approvedById.get(t.id) ?? t);
   const existingIds = new Set(updatedPrev.map((t) => t.id));
   const newFromDb = approvedTracks.filter((m) => !existingIds.has(m.id));

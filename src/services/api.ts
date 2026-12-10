@@ -915,3 +915,43 @@ export async function apiAdminUpdatePayout(
     body: JSON.stringify({ status, failure_reason: failureReason }),
   });
 }
+
+export interface ApiAdminUser {
+  id: string;
+  email: string;
+  display_name: string;
+  role: 'user' | 'moderator' | 'admin';
+  email_verified?: boolean;
+  membership_tier?: string;
+  created_at: string;
+}
+
+export async function apiAdminFetchUsers(
+  adminKey: string,
+  query = ''
+): Promise<AdminApiResult<ApiAdminUser[]>> {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+  return adminFetch<ApiAdminUser[]>(adminKey, `/admin/users${qs}`);
+}
+
+export async function apiAdminSetUserRole(
+  adminKey: string,
+  userId: string,
+  role: 'user' | 'moderator' | 'admin'
+): Promise<AdminApiResult<{ ok: boolean; user: ApiAdminUser }>> {
+  return adminFetch(adminKey, `/admin/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function apiDeleteTrack(
+  trackId: string
+): Promise<{ ok: boolean; deletedId?: string }> {
+  const res = await apiFetch<{ ok: boolean; deletedId: string }>(
+    `/tracks/${encodeURIComponent(trackId)}`,
+    { method: 'DELETE' }
+  );
+  if (!res) return { ok: false };
+  return res;
+}

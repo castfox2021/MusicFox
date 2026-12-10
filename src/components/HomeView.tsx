@@ -108,34 +108,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <div className="px-6 md:px-10 space-y-10">
         {/* AI Creator Showcase Banner */}
         {aiShowcaseTracks.length > 0 && (
-          <section className="p-5 rounded-2xl bg-gradient-to-r from-[#281319] via-[#171721] to-[#121c24] border border-white/10">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <section className="p-4 md:p-5 rounded-2xl bg-gradient-to-r from-[#281319] via-[#171721] to-[#121c24] border border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3 md:mb-4">
               <div>
                 <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#ff6b63]">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>AI CREATOR SHOWCASE</span>
                 </div>
-                <h2 className="text-xl font-bold text-white mt-0.5">
+                <h2 className="text-lg md:text-xl font-bold text-white mt-0.5">
                   AI 크리에이터 인기 트랙 & 프롬프트 자랑하기
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={onOpenUpload}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-xs font-bold text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 md:px-4 md:py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-xs font-bold text-white transition-colors cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
                 <span>내 AI 음악 올리고 수익 받기</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="flex md:grid md:grid-cols-2 gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1 md:pb-0">
               {aiShowcaseTracks.map((track) => {
                 const active = currentTrackId === track.id;
                 return (
                   <div
                     key={track.id}
-                    className="flex items-start gap-3.5 p-3 rounded-xl bg-black/35 hover:bg-black/50 border border-white/[0.06] transition-colors group"
+                    className="min-w-[82%] sm:min-w-[60%] md:min-w-0 snap-start flex items-start gap-3 p-3 rounded-xl bg-black/35 hover:bg-black/50 border border-white/[0.06] transition-colors group"
                   >
                     <button
                       type="button"
@@ -209,14 +209,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         )}
 
-        {/* Section 1: 다시 듣기 (Listen Again) */}
+        {/* Section 1: 다시 듣기 / 지금 주목받는 음악 */}
         <section>
           <div className="flex items-end justify-between mb-4">
             <div>
               <p className="text-xs uppercase tracking-wider text-[#aaaaaa] font-medium">
-                MUSICFOX 추천
+                {selectedMood === '전체' && recentlyPlayedTracks.length > 0
+                  ? '내 재생 기록'
+                  : 'MUSICFOX 추천'}
               </p>
-              <h2 className="text-2xl font-bold text-white mt-0.5">다시 듣기</h2>
+              <h2 className="text-2xl font-bold text-white mt-0.5">
+                {selectedMood === '전체' && recentlyPlayedTracks.length > 0
+                  ? '다시 듣기'
+                  : '지금 주목받는 음악'}
+              </h2>
             </div>
           </div>
 

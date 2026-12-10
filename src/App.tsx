@@ -45,6 +45,7 @@ import {
   apiCreatePlaylist,
   apiCreateTrackDetailed,
   apiDeleteAccount,
+  apiDeleteTrack,
   apiFetchAdConfig,
   apiFetchLibrary,
   apiFetchMe,
@@ -108,17 +109,12 @@ export function App() {
   const [tracks, setTracks] = useState<Track[]>(TRACKS);
   const [blockedArtists, setBlockedArtists] = useState<Set<string>>(() => new Set());
   const [playlists, setPlaylists] = useState<Playlist[]>(INITIAL_PLAYLISTS);
-  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set(['trk-1', 'trk-2', 'trk-4']));
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [dislikedIds, setDislikedIds] = useState<Set<string>>(() => new Set());
   const [subscribedArtistIds, setSubscribedArtistIds] = useState<Set<string>>(
-    () => new Set(['art-fox-noir', 'art-neon-seoul'])
+    () => new Set()
   );
-  const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>([
-    'trk-1',
-    'trk-2',
-    'trk-4',
-    'trk-3',
-  ]);
+  const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>([]);
 
   const [user, setUser] = useState<UserAccount>({
     loggedIn: false,
@@ -1515,6 +1511,16 @@ export function App() {
                   )
                 );
                 showToast(`"${track.title}" 재검수 요청(반론 통지)이 접수되었습니다.`);
+              }}
+              onDeleteTrack={async (track) => {
+                const res = await apiDeleteTrack(track.id);
+                if (!res.ok) {
+                  showToast('트랙 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+                  return;
+                }
+                setTracks((prev) => prev.filter((t) => t.id !== track.id));
+                setQueue((prev) => prev.filter((t) => t.id !== track.id));
+                showToast(`"${track.title}"이(가) 삭제되었습니다.`);
               }}
             />
           ) : (

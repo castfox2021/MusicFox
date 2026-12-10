@@ -2,6 +2,7 @@ import React from 'react';
 import { Disc3, TrendingUp, Smile, Play } from 'lucide-react';
 import type { Album, DetailView, MoodFilter, Track } from '../types/music';
 import { GENRE_MOODS } from '../data/catalog';
+import { parsePlayCount } from '../utils/format';
 import { Artwork } from './Artwork';
 
 interface ExploreViewProps {
@@ -21,6 +22,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   onOpenDetail,
   onSelectMoodAndGoHome,
 }) => {
+  const chartTracks = [...tracks].sort(
+    (a, b) => parsePlayCount(b.plays) - parsePlayCount(a.plays)
+  );
+
   return (
     <div className="px-6 md:px-10 py-6 space-y-10 pb-14">
       {/* Top 3 Explore Category Cards */}
@@ -36,7 +41,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
         <button
           type="button"
-          onClick={() => tracks[0] && onPlayTrack(tracks[0], tracks)}
+          onClick={() => chartTracks[0] && onPlayTrack(chartTracks[0], chartTracks)}
           className="flex items-center gap-4 p-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] transition-colors text-left cursor-pointer border border-white/[0.06]"
         >
           <TrendingUp className="w-6 h-6 text-[#aaaaaa]" />
@@ -102,7 +107,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <h2 className="text-2xl font-bold text-white">인기곡 차트</h2>
           <button
             type="button"
-            onClick={() => tracks[0] && onPlayTrack(tracks[0], tracks)}
+            onClick={() => chartTracks[0] && onPlayTrack(chartTracks[0], chartTracks)}
             className="px-4 py-1.5 rounded-full border border-white/20 text-xs font-medium text-white hover:bg-white/10 cursor-pointer"
           >
             전체 재생
@@ -110,11 +115,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2">
-          {tracks.slice(0, 10).map((track, idx) => (
+          {chartTracks.slice(0, 10).map((track, idx) => (
             <button
               key={track.id}
               type="button"
-              onClick={() => onPlayTrack(track, tracks)}
+              onClick={() => onPlayTrack(track, chartTracks)}
               className="group flex items-center gap-3.5 p-2 rounded-lg hover:bg-white/[0.08] text-left transition-colors cursor-pointer"
             >
               <span className="w-6 text-center text-sm font-bold text-[#aaaaaa] tabular-nums">

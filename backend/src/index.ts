@@ -211,6 +211,26 @@ app.patch('/api/admin/users/:userId/role', requireAdmin, async (req, res) => {
   }
 });
 
+app.get('/api/admin/users', requireAdmin, async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const result = q
+    ? await pool.query(
+        `SELECT ${USER_PUBLIC_COLUMNS}
+         FROM users
+         WHERE email ILIKE $1 OR display_name ILIKE $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [`%${q}%`]
+      )
+    : await pool.query(
+        `SELECT ${USER_PUBLIC_COLUMNS}
+         FROM users
+         ORDER BY created_at DESC
+         LIMIT 50`
+      );
+  res.json(result.rows);
+});
+
 app.get('/api/admin/ads', requireAdmin, async (_req, res) => {
   const config = await getAdConfig();
   res.json(config);
@@ -1725,6 +1745,22 @@ app.post('/api/tracks/:trackId/appeal', requireAuth, async (req: AuthedRequest, 
       [req.params.trackId, `[이의 제기] ${appealNote}`]
     );
     res.json({ ok: true, track: updated.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.delete('/api/tracks/:trackId', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      'DELETE FROM tracks WHERE id::text = $1 AND creator_user_id = $2 RETURNING id',
+      [req.params.trackId, req.userId]
+    );
+    if (result.rowCount === 0) {
+      res.status(404).json({ error: 'Track not found or not owned by user' });
+      return;
+    }
+    res.json({ ok: true, deletedId: String(result.rows[0].id) });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
