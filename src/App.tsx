@@ -1626,6 +1626,10 @@ export function App() {
         visible={adVisible}
         secondsLeft={adSecondsLeft}
         loggedIn={user.loggedIn}
+        adProvider={adConfig.ad_provider}
+        adsenseClientId={adConfig.adsense_client_id}
+        adsenseSlotId={adConfig.adsense_slot_id}
+        rewardedFp={adConfig.rewarded_ad_fp}
         onSkip={handleCompleteOrSkipAd}
         onUpgrade={() => setMembershipModalOpen(true)}
         onOpenLogin={() => setAuthModalOpen(true)}

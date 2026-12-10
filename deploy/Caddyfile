@@ -9,6 +9,10 @@ musicfox.live, www.musicfox.live {
 		reverse_proxy backend:4000
 	}
 
+	handle /ads.txt {
+		reverse_proxy backend:4000
+	}
+
 	handle {
 		root * /srv/musicfox
 		try_files {path} /index.html

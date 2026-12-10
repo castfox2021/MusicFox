@@ -92,6 +92,9 @@ export interface AdConfig {
   interstitial_mode: 'auto' | 'rewarded_prompt' | 'off';
   rewarded_ad_fp: number;
   interstitial_ad_fp: number;
+  ad_provider: 'adsense' | 'house';
+  adsense_client_id: string;
+  adsense_slot_id: string;
 }
 
 const DEFAULT_AD_CONFIG: AdConfig = {
@@ -101,6 +104,9 @@ const DEFAULT_AD_CONFIG: AdConfig = {
   interstitial_mode: 'auto',
   rewarded_ad_fp: 15,
   interstitial_ad_fp: 5,
+  ad_provider: process.env.ADSENSE_CLIENT_ID ? 'adsense' : 'house',
+  adsense_client_id: (process.env.ADSENSE_CLIENT_ID ?? '').trim(),
+  adsense_slot_id: (process.env.ADSENSE_SLOT_ID ?? '').trim(),
 };
 
 async function getAdConfig(): Promise<AdConfig> {
@@ -122,6 +128,22 @@ async function getAdConfig(): Promise<AdConfig> {
 app.get('/api/config/ads', async (_req, res) => {
   const config = await getAdConfig();
   res.json(config);
+});
+
+app.get('/ads.txt', async (_req, res) => {
+  const config = await getAdConfig();
+  const rawClient = (config.adsense_client_id || process.env.ADSENSE_CLIENT_ID || '').trim();
+  const pubId = rawClient.startsWith('ca-pub-')
+    ? rawClient.slice(3)
+    : rawClient.startsWith('pub-')
+      ? rawClient
+      : '';
+  res.type('text/plain; charset=utf-8');
+  if (!pubId) {
+    res.status(404).send('# Google AdSense publisher ID (ADSENSE_CLIENT_ID) is not configured yet.\n');
+    return;
+  }
+  res.send(`google.com, ${pubId}, DIRECT, f08c47fec0942fa0\n`);
 });
 
 function hasValidAdminKey(req: express.Request): { configured: boolean; valid: boolean } {
@@ -349,6 +371,18 @@ app.put('/api/admin/ads', requireAdmin, async (req, res) => {
       0,
       Math.min(100, Number(body.interstitial_ad_fp ?? current.interstitial_ad_fp) ?? current.interstitial_ad_fp)
     ),
+    ad_provider:
+      body.ad_provider === 'adsense' || body.ad_provider === 'house'
+        ? body.ad_provider
+        : current.ad_provider,
+    adsense_client_id:
+      typeof body.adsense_client_id === 'string'
+        ? body.adsense_client_id.trim().slice(0, 64)
+        : current.adsense_client_id,
+    adsense_slot_id:
+      typeof body.adsense_slot_id === 'string'
+        ? body.adsense_slot_id.trim().slice(0, 32)
+        : current.adsense_slot_id,
   };
 
   try {

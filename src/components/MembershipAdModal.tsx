@@ -490,10 +490,63 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
   );
 };
 
+declare global {
+  interface Window {
+    adsbygoogle?: unknown[];
+  }
+}
+
+interface GoogleAdSenseSlotProps {
+  clientId: string;
+  slotId: string;
+}
+
+const GoogleAdSenseSlot: React.FC<GoogleAdSenseSlotProps> = ({ clientId, slotId }) => {
+  const pushedRef = useRef(false);
+
+  useEffect(() => {
+    if (!clientId || !slotId) return;
+    const scriptId = 'musicfox-adsense-script';
+    if (!document.getElementById(scriptId)) {
+      const script = document.createElement('script');
+      script.id = scriptId;
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
+      document.head.appendChild(script);
+    }
+    if (!pushedRef.current) {
+      pushedRef.current = true;
+      try {
+        (window.adsbygoogle = window.adsbygoogle || []).push({});
+      } catch {
+        // AdSense script still loading or blocked by client extension
+      }
+    }
+  }, [clientId, slotId]);
+
+  return (
+    <div className="min-w-[240px] max-w-[728px] w-full overflow-hidden rounded-lg bg-black/30">
+      <ins
+        className="adsbygoogle"
+        style={{ display: 'block', minHeight: '60px' }}
+        data-ad-client={clientId}
+        data-ad-slot={slotId}
+        data-ad-format="horizontal"
+        data-full-width-responsive="true"
+      />
+    </div>
+  );
+};
+
 interface AdBannerBarProps {
   visible: boolean;
   secondsLeft: number;
   loggedIn: boolean;
+  adProvider?: 'adsense' | 'house';
+  adsenseClientId?: string;
+  adsenseSlotId?: string;
+  rewardedFp?: number;
   onSkip: () => void;
   onUpgrade: () => void;
   onOpenLogin: () => void;
@@ -503,32 +556,58 @@ export const AdBannerBar: React.FC<AdBannerBarProps> = ({
   visible,
   secondsLeft,
   loggedIn,
+  adProvider = 'house',
+  adsenseClientId,
+  adsenseSlotId,
+  rewardedFp = 15,
   onSkip,
   onUpgrade,
   onOpenLogin,
 }) => {
   if (!visible) return null;
 
+  const resolvedClientId = (
+    adsenseClientId ||
+    import.meta.env.VITE_ADSENSE_CLIENT_ID ||
+    ''
+  ).trim();
+  const resolvedSlotId = (
+    adsenseSlotId ||
+    import.meta.env.VITE_ADSENSE_SLOT_ID ||
+    ''
+  ).trim();
+  const useAdSense =
+    adProvider === 'adsense' && Boolean(resolvedClientId) && Boolean(resolvedSlotId);
+
   return (
-    <div className="bg-gradient-to-r from-[#2c1b0e] via-[#1f1f1f] to-[#2c1118] border-t border-[#f7971e]/35 px-4 py-2.5 flex items-center justify-between gap-4 z-50 shrink-0">
-      <div className="flex items-center gap-3 min-w-0">
-        <span className="px-2 py-0.5 rounded bg-[#fbbf24] text-black text-[11px] font-black shrink-0">
-          AD
-        </span>
-        <div className="min-w-0">
-          <div className="text-xs sm:text-sm font-semibold text-white truncate">
-            AI 뮤직 페스티벌 2026 — 나만의 AI 트랙을 올리고 수익을 만들어보세요!
-          </div>
-          <div className="text-[11px] text-[#fbbf24] flex items-center gap-1 mt-0.5">
-            <Coins className="w-3 h-3 shrink-0" />
-            <span>
-              {loggedIn
-                ? '광고 수익 ₩75 중 20%(+15 FP)는 나에게, 60%(₩45)는 AI 크리에이터에게 배분됩니다!'
-                : '비로그인 상태입니다. 지금 로그인하면 광고 수익의 20%(+15 FP)를 바로 나눠받을 수 있어요!'}
-            </span>
+    <div className="bg-gradient-to-r from-[#2c1b0e] via-[#1f1f1f] to-[#2c1118] border-t border-[#f7971e]/35 px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 z-50 shrink-0">
+      {useAdSense ? (
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <span className="px-2 py-0.5 rounded bg-[#fbbf24] text-black text-[11px] font-black shrink-0">
+            AD
+          </span>
+          <GoogleAdSenseSlot clientId={resolvedClientId} slotId={resolvedSlotId} />
+        </div>
+      ) : (
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="px-2 py-0.5 rounded bg-[#fbbf24] text-black text-[11px] font-black shrink-0">
+            AD
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs sm:text-sm font-semibold text-white truncate">
+              AI 뮤직 페스티벌 2026 — 나만의 AI 트랙을 올리고 수익을 만들어보세요!
+            </div>
+            <div className="text-[11px] text-[#fbbf24] flex items-center gap-1 mt-0.5">
+              <Coins className="w-3 h-3 shrink-0" />
+              <span>
+                {loggedIn
+                  ? `광고 수익 중 20%(+${rewardedFp} FP)는 나에게, 60%는 AI 크리에이터에게 배분됩니다!`
+                  : `비로그인 상태입니다. 지금 로그인하면 광고 리워드(+${rewardedFp} FP)를 바로 나눠받을 수 있어요!`}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="flex items-center gap-2 shrink-0">
         {!loggedIn && (
@@ -537,7 +616,7 @@ export const AdBannerBar: React.FC<AdBannerBarProps> = ({
             onClick={onOpenLogin}
             className="px-3 py-1.5 rounded-full bg-[#fbbf24] text-black text-xs font-bold cursor-pointer"
           >
-            로그인하고 +15 FP 받기
+            로그인하고 +{rewardedFp} FP 받기
           </button>
         )}
         <button

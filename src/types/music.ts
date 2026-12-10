@@ -120,6 +120,9 @@ export interface AdConfig {
   interstitial_mode: 'auto' | 'rewarded_prompt' | 'off';
   rewarded_ad_fp: number;
   interstitial_ad_fp: number;
+  ad_provider?: 'adsense' | 'house';
+  adsense_client_id?: string;
+  adsense_slot_id?: string;
 }
 
 export interface UserAccount {
