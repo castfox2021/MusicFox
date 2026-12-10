@@ -22,6 +22,7 @@ interface DetailViewPageProps {
   onToggleSubscribeArtist: (artistId: string) => void;
   onAddToPlaylist: (track: Track) => void;
   onRemoveFromPlaylist: (playlistId: string, trackId: string) => void;
+  onDeletePlaylist?: (playlistId: string) => void;
   onOpenDetail: (detail: DetailView) => void;
   onPlayNextInQueue: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
@@ -46,6 +47,7 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
   onToggleSubscribeArtist,
   onAddToPlaylist,
   onRemoveFromPlaylist,
+  onDeletePlaylist,
   onOpenDetail,
   onPlayNextInQueue,
   onAddToQueue,
@@ -205,6 +207,16 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
                   }`}
                 >
                   {subscribedArtistIds.has(detail.id) ? '구독중' : '구독'}
+                </button>
+              )}
+              {editablePlaylistId && onDeletePlaylist && (
+                <button
+                  type="button"
+                  onClick={() => onDeletePlaylist(editablePlaylistId)}
+                  className="px-4 py-2.5 rounded-full border border-red-400/30 text-red-300 hover:bg-red-500/15 text-sm font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>삭제</span>
                 </button>
               )}
             </div>

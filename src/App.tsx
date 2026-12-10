@@ -45,6 +45,7 @@ import {
   apiCreatePlaylist,
   apiCreateTrackDetailed,
   apiDeleteAccount,
+  apiDeletePlaylist,
   apiDeleteTrack,
   apiFetchAdConfig,
   apiFetchLibrary,
@@ -872,7 +873,22 @@ export function App() {
     playTrack(copy[0], copy);
   };
 
+  const openCreatePlaylistModal = () => {
+    if (!user.loggedIn || !getAuthToken()) {
+      showToast('새 재생목록을 만들려면 먼저 로그인해 주세요.');
+      setPlaylistTargetTrack(null);
+      setAuthModalOpen(true);
+      return;
+    }
+    setCreateModalOpen(true);
+  };
+
   const handleCreatePlaylist = async (title: string, description: string) => {
+    if (!user.loggedIn || !user.id || !getAuthToken()) {
+      showToast('로그인 후 새 재생목록을 만들 수 있습니다.');
+      setAuthModalOpen(true);
+      return;
+    }
     const colors = [
       ['#ff4e45', '#2b1055'],
       ['#00d2ff', '#1e3c72'],
@@ -880,20 +896,17 @@ export function App() {
       ['#11998e', '#091e1c'],
     ];
     const pick = colors[playlists.length % colors.length];
-    let playlistId = `pl-user-${Date.now()}`;
-    if (user.loggedIn && user.id) {
-      const created = await apiCreatePlaylist({
-        title,
-        description: description || '내가 만든 재생목록',
-        accent_color: pick[0],
-        secondary_color: pick[1],
-      });
-      if (!created?.id) {
-        showToast('재생목록 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.');
-        return;
-      }
-      playlistId = created.id;
+    const created = await apiCreatePlaylist({
+      title,
+      description: description || '내가 만든 재생목록',
+      accent_color: pick[0],
+      secondary_color: pick[1],
+    });
+    if (!created?.id) {
+      showToast('재생목록 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      return;
     }
+    const playlistId = created.id;
     const newPl: Playlist = {
       id: playlistId,
       title,
@@ -944,6 +957,22 @@ export function App() {
       )
     );
     showToast('재생목록에서 삭제되었습니다.');
+  };
+
+  const handleDeletePlaylist = async (playlistId: string) => {
+    if (!user.loggedIn || !user.id || !getAuthToken()) {
+      showToast('로그인 후 재생목록을 삭제할 수 있습니다.');
+      setAuthModalOpen(true);
+      return;
+    }
+    const ok = await apiDeletePlaylist(playlistId);
+    if (!ok) {
+      showToast('재생목록 삭제에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+    setPlaylists((prev) => prev.filter((pl) => pl.id !== playlistId));
+    setActiveDetail(null);
+    showToast('재생목록이 삭제되었습니다.');
   };
 
   const handleSelectTier = (tier: MembershipTier) => {
@@ -1344,7 +1373,7 @@ export function App() {
           onOpenDetail={handleOpenDetail}
           playlists={playlists}
           likedCount={likedIds.size}
-          onCreatePlaylist={() => setCreateModalOpen(true)}
+          onCreatePlaylist={openCreatePlaylistModal}
           onPlayPlaylist={handlePlayPlaylist}
           onOpenUpload={() => openUploadModal()}
           onOpenLegal={(kind) => {
@@ -1427,6 +1456,7 @@ export function App() {
               onToggleSubscribeArtist={toggleSubscribeArtist}
               onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
               onRemoveFromPlaylist={handleRemoveFromPlaylist}
+              onDeletePlaylist={handleDeletePlaylist}
               onOpenDetail={handleOpenDetail}
               onPlayNextInQueue={handlePlayNextInQueue}
               onAddToQueue={handleAddToQueue}
@@ -1533,7 +1563,7 @@ export function App() {
               onOpenDetail={handleOpenDetail}
               onPlayPlaylist={handlePlayPlaylist}
               onPlayTrack={playTrack}
-              onCreatePlaylist={() => setCreateModalOpen(true)}
+              onCreatePlaylist={openCreatePlaylistModal}
             />
           )}
         </main>
@@ -1710,7 +1740,7 @@ export function App() {
         playlists={playlists}
         onClose={() => setPlaylistTargetTrack(null)}
         onAddTrack={handleAddTrackToPlaylist}
-        onOpenCreatePlaylist={() => setCreateModalOpen(true)}
+        onOpenCreatePlaylist={openCreatePlaylistModal}
       />
 
       <ReportModal

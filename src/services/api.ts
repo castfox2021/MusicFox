@@ -733,6 +733,15 @@ export async function apiRemoveTrackFromPlaylist(
   );
 }
 
+export async function apiDeletePlaylist(playlistId: string): Promise<boolean> {
+  if (!getAuthToken()) return false;
+  const res = await apiFetch<{ ok?: boolean }>(
+    `/me/playlists/${encodeURIComponent(playlistId)}`,
+    { method: 'DELETE' }
+  );
+  return Boolean(res);
+}
+
 export async function apiSearchTracks(
   q: string,
   opts?: { genre?: string; limit?: number; offset?: number }
