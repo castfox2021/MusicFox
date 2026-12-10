@@ -1498,11 +1498,17 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       lyrics,
       inspired_by_track_id,
       duration_sec,
+      audio_sha256,
     } = req.body ?? {};
     if (!title || !artist || !genre) {
       res.status(400).json({ error: 'title, artist, genre are required' });
       return;
     }
+
+    const normalizedSha256 =
+      typeof audio_sha256 === 'string' && /^[a-f0-9]{64}$/i.test(audio_sha256.trim())
+        ? audio_sha256.trim().toLowerCase()
+        : null;
 
     const parsedDuration = Number(duration_sec);
     const durationSec =
@@ -1524,9 +1530,35 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       : [];
 
     try {
+      let copyrightStatus: 'clear' | 'review_required' = 'clear';
+      let copyrightNote = '';
+
+      if (normalizedSha256) {
+        const dupRes = await pool.query(
+          `SELECT id, moderation_status, copyright_status
+           FROM tracks
+           WHERE audio_sha256 = $1
+           LIMIT 5`,
+          [normalizedSha256]
+        );
+        const hasBlocked = dupRes.rows.some(
+          (r) => r.moderation_status === 'rejected' || r.copyright_status === 'blocked'
+        );
+        if (hasBlocked) {
+          res.status(409).json({
+            error: '저작권 또는 운영정책 위반으로 차단된 음원 지문과 일치하여 업로드할 수 없습니다.',
+          });
+          return;
+        }
+        if (dupRes.rows.length > 0) {
+          copyrightStatus = 'review_required';
+          copyrightNote = '동일 음원 해시 중복 감지 — 원저작권자 확인 필요';
+        }
+      }
+
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec, moderation_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'pending')
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec, moderation_status, audio_sha256, copyright_status, copyright_note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'pending', $19, $20, $21)
          RETURNING *`,
         [
           req.userId,
@@ -1547,6 +1579,9 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
           mediaType,
           inspired_by_track_id ?? null,
           durationSec,
+          normalizedSha256,
+          copyrightStatus,
+          copyrightNote,
         ]
       );
       const created = result.rows[0];

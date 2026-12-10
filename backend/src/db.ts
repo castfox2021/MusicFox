@@ -64,6 +64,13 @@ export async function migrateSchema(): Promise<void> {
       CHECK (moderation_status IN ('pending', 'approved', 'rejected'));
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS moderation_note TEXT NOT NULL DEFAULT '';
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS audio_sha256 TEXT;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS copyright_status TEXT NOT NULL DEFAULT 'clear';
+    ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_copyright_status_check;
+    ALTER TABLE tracks ADD CONSTRAINT tracks_copyright_status_check
+      CHECK (copyright_status IN ('clear', 'review_required', 'blocked'));
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS copyright_note TEXT NOT NULL DEFAULT '';
+    CREATE INDEX IF NOT EXISTS idx_tracks_audio_sha256 ON tracks (audio_sha256) WHERE audio_sha256 IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS comments (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

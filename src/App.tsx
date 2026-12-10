@@ -34,7 +34,7 @@ import { AddToPlaylistModal, CreatePlaylistModal } from './components/Modals';
 import { AdBannerBar, MembershipModal } from './components/MembershipAdModal';
 import { UploadAiTrackModal } from './components/UploadAiTrackModal';
 import { AuthModal } from './components/AuthModal';
-import { LegalView } from './components/LegalView';
+import { LegalView, type LegalKind } from './components/LegalView';
 import { AdminModerationView } from './components/AdminModerationView';
 import { ReportModal } from './components/ReportModal';
 import {
@@ -67,14 +67,19 @@ import {
 } from './services/api';
 import { buildDynamicCatalog, resolveAlbumId, resolveArtistId } from './utils/catalog';
 import { copyTextToClipboard } from './utils/clipboard';
+import { loadPlayerPrefs, savePlayerPrefs } from './utils/playerPrefs';
 
 export function App() {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const initialPrefsRef = useRef(loadPlayerPrefs());
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => initialPrefsRef.current.sidebarCollapsed
+  );
   const [activeTab, setActiveTab] = useState<NavTab>('home');
-  const [legalPage, setLegalPage] = useState<'privacy' | 'terms' | null>(() => {
+  const [legalPage, setLegalPage] = useState<LegalKind | null>(() => {
     const p = window.location.pathname;
     if (p === '/privacy') return 'privacy';
     if (p === '/terms') return 'terms';
+    if (p === '/copyright') return 'copyright';
     return null;
   });
   const [adminPage, setAdminPage] = useState<boolean>(
@@ -124,12 +129,34 @@ export function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
 
-  const [volume, setVolume] = useState(0.75);
-  const [muted, setMuted] = useState(false);
-  const [repeat, setRepeat] = useState<RepeatMode>('off');
-  const [shuffle, setShuffle] = useState(false);
-  const [autoplay, setAutoplay] = useState(true);
+  const [volume, setVolume] = useState(() => initialPrefsRef.current.volume);
+  const [muted, setMuted] = useState(() => initialPrefsRef.current.muted);
+  const [repeat, setRepeat] = useState<RepeatMode>(() => initialPrefsRef.current.repeat);
+  const [shuffle, setShuffle] = useState(() => initialPrefsRef.current.shuffle);
+  const [autoplay, setAutoplay] = useState(() => initialPrefsRef.current.autoplay);
   const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    audioEngine.setVolume(initialPrefsRef.current.volume);
+    audioEngine.setMuted(initialPrefsRef.current.muted);
+  }, []);
+
+  useEffect(() => {
+    savePlayerPrefs({
+      volume,
+      muted,
+      repeat,
+      shuffle,
+      autoplay,
+      sidebarCollapsed,
+    });
+  }, [volume, muted, repeat, shuffle, autoplay, sidebarCollapsed]);
+
+  useEffect(() => {
+    document.title = isPlaying
+      ? `▶ ${currentTrack.title} - ${currentTrack.artist} | MusicFox`
+      : 'MusicFox — AI 음악 크리에이터 수익 공유 플랫폼 | MusicFox.live';
+  }, [isPlaying, currentTrack.title, currentTrack.artist]);
 
   const [playCountSinceAd, setPlayCountSinceAd] = useState(0);
   const [creditedPlayTrackId, setCreditedPlayTrackId] = useState<string | null>(null);
@@ -373,7 +400,7 @@ export function App() {
         activeTab?: NavTab;
         activeDetail?: DetailView | null;
         submittedSearch?: string;
-        legalPage?: 'privacy' | 'terms' | null;
+        legalPage?: LegalKind | null;
       } | null;
 
       isPoppingHistoryRef.current = true;
@@ -385,7 +412,15 @@ export function App() {
         setAdminPage(window.location.pathname === '/admin');
       } else {
         const p = window.location.pathname;
-        setLegalPage(p === '/privacy' ? 'privacy' : p === '/terms' ? 'terms' : null);
+        setLegalPage(
+          p === '/privacy'
+            ? 'privacy'
+            : p === '/terms'
+              ? 'terms'
+              : p === '/copyright'
+                ? 'copyright'
+                : null
+        );
         setAdminPage(p === '/admin');
         setActiveDetail(null);
         setSubmittedSearch('');
@@ -970,6 +1005,7 @@ export function App() {
         thumbnail_key: newTrack.thumbnailKey,
         lyrics: newTrack.lyrics,
         inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
+        audio_sha256: newTrack.audioSha256 ?? null,
       });
       if (!created || !created.id) {
         showToast('서버 트랙 등록에 실패했습니다. 로그인 상태를 확인해 주세요.');
@@ -1222,7 +1258,7 @@ export function App() {
     activeTab: NavTab;
     activeDetail: DetailView | null;
     submittedSearch: string;
-    legalPage: 'privacy' | 'terms' | null;
+    legalPage: LegalKind | null;
   }) => {
     if (isPoppingHistoryRef.current) {
       isPoppingHistoryRef.current = false;
@@ -1350,6 +1386,10 @@ export function App() {
               onBack={() => {
                 setLegalPage(null);
                 window.history.pushState({}, '', '/');
+              }}
+              onSwitchKind={(nextKind) => {
+                setLegalPage(nextKind);
+                window.history.pushState({}, '', `/${nextKind}`);
               }}
             />
           ) : submittedSearch ? (

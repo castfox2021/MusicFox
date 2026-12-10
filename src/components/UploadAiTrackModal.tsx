@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { X, Upload, Sparkles, Music, Video, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { X, Upload, Sparkles, Music, Video, Image as ImageIcon, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { MoodFilter, Track } from '../types/music';
 import { ALBUMS, ARTISTS, MOOD_FILTERS } from '../data/catalog';
 import { resolveAlbumId, resolveArtistId } from '../utils/catalog';
 import { uploadMediaFile } from '../services/mediaUpload';
+import { inspectAudioFile, type AudioInspectionResult } from '../utils/audioInspection';
 
 function detectMediaDuration(file: File, kind: 'audio' | 'video'): Promise<number | null> {
   return new Promise((resolve) => {
@@ -139,6 +140,10 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const [detectedDurationSec, setDetectedDurationSec] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [inspectingAudio, setInspectingAudio] = useState(false);
+  const [inspectionResult, setInspectionResult] = useState<AudioInspectionResult | null>(null);
+  const [rightsConfirmed, setRightsConfirmed] = useState(false);
+  const [policyConfirmed, setPolicyConfirmed] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -172,6 +177,8 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       return;
     }
     setFileError(null);
+    setInspectionResult(null);
+    setInspectingAudio(true);
     setFileName(file.name);
     setAudioFile(file);
     if (!title) {
@@ -179,6 +186,17 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     }
     void detectMediaDuration(file, 'audio').then((sec) => {
       if (sec !== null) setDetectedDurationSec(sec);
+    });
+    void inspectAudioFile(file).then((res) => {
+      setInspectingAudio(false);
+      setInspectionResult(res);
+      if (!res.valid) {
+        setFileError(res.error || '음원 파일 검사에 실패했습니다.');
+        setAudioFile(null);
+        setFileName(null);
+      } else if (res.durationSec !== null) {
+        setDetectedDurationSec(res.durationSec);
+      }
     });
   };
 
@@ -241,7 +259,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || uploading) return;
+    if (!title.trim() || uploading || inspectingAudio || !rightsConfirmed || !policyConfirmed) {
+      return;
+    }
 
     setUploading(true);
     let audioUrl: string | undefined;
@@ -324,6 +344,7 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       audioKey,
       videoKey,
       thumbnailKey,
+      audioSha256: inspectionResult?.sha256 ?? null,
       mediaType: audioUrl && videoUrl ? 'both' : videoUrl ? 'video' : 'audio',
       uploadedByUser: true,
       earningsWon: 0,
@@ -336,6 +357,9 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     setLyricsText('');
     setFileName(null);
     setAudioFile(null);
+    setInspectionResult(null);
+    setRightsConfirmed(false);
+    setPolicyConfirmed(false);
     setVideoFileName(null);
     setVideoFile(null);
     setThumbnailFile(null);
@@ -681,6 +705,67 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
             </span>
           </div>
 
+          {(inspectingAudio || inspectionResult) && (
+            <div className="p-3 rounded-lg bg-white/[0.04] border border-white/10 text-xs space-y-1.5">
+              <div className="flex items-center gap-1.5 font-semibold text-white">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>
+                  {inspectingAudio
+                    ? '음원 무결성 및 저작권 지문(SHA-256) 검사 중...'
+                    : inspectionResult?.valid
+                      ? '음원 검사 완료 (등록 가능)'
+                      : '음원 검사 실패'}
+                </span>
+              </div>
+              {inspectionResult?.valid && (
+                <div className="text-[11px] text-[#aaaaaa] space-y-0.5">
+                  {inspectionResult.sha256 && (
+                    <div>지문(SHA-256): {inspectionResult.sha256.slice(0, 16)}...</div>
+                  )}
+                  {inspectionResult.sampleRate && (
+                    <div>
+                      오디오 정보: {inspectionResult.durationSec ?? '-'}초 •{' '}
+                      {inspectionResult.sampleRate}Hz • {inspectionResult.channels ?? 2}ch
+                    </div>
+                  )}
+                  {inspectionResult.warnings.map((w) => (
+                    <div key={w} className="text-amber-300">
+                      • {w}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2 text-xs text-[#d4d4d4]">
+            <div className="font-semibold text-white">저작권 · AI 콘텐츠 권리 확인 (필수)</div>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rightsConfirmed}
+                onChange={(e) => setRightsConfirmed(e.target.checked)}
+                className="mt-0.5 accent-[#ff4e45]"
+              />
+              <span>
+                본인은 업로드하는 음원·영상·가사에 대한 저작권, 인접권 또는 AI 생성물 상업적 이용 권리를 적법하게 보유하고 있음을 확인합니다.
+              </span>
+            </label>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={policyConfirmed}
+                onChange={(e) => setPolicyConfirmed(e.target.checked)}
+                className="mt-0.5 accent-[#ff4e45]"
+              />
+              <span>
+                {isAiGenerated
+                  ? 'AI 합성/생성 콘텐츠 표기 정책 및 검수 승인 후 공개(미승인 시 비공개 유지) · 저작권 침해 시 즉시 차단 정책에 동의합니다.'
+                  : '검수 승인 후 공개(미승인 시 비공개 유지) 및 타인의 저작권 침해 시 즉시 차단·정산 보류 정책에 동의합니다.'}
+              </span>
+            </label>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -691,9 +776,10 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-white text-sm font-bold cursor-pointer"
+              disabled={uploading || inspectingAudio || !rightsConfirmed || !policyConfirmed}
+              className="px-5 py-2 rounded-full bg-[#ff4e45] hover:bg-[#ff3b30] text-white text-sm font-bold disabled:opacity-40 cursor-pointer"
             >
-              업로드 & 바로 재생
+              {uploading ? '업로드 중...' : '검수 요청 및 비공개 등록'}
             </button>
           </div>
         </form>

@@ -376,6 +376,7 @@ export async function apiCreateTrack(params: {
   thumbnail_key?: string | null;
   lyrics?: string[];
   inspired_by_track_id?: string | null;
+  audio_sha256?: string | null;
 }): Promise<Record<string, unknown> | null> {
   return apiFetch<Record<string, unknown>>('/tracks', {
     method: 'POST',
@@ -423,6 +424,8 @@ export interface ApiTrackRow {
   earnings_won?: number;
   moderation_status?: 'pending' | 'approved' | 'rejected';
   moderation_note?: string | null;
+  copyright_status?: 'clear' | 'review_required' | 'blocked';
+  copyright_note?: string | null;
 }
 
 export async function apiFetchTracks(): Promise<ApiTrackRow[] | null> {

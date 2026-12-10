@@ -25,7 +25,7 @@ interface SidebarProps {
   onCreatePlaylist: () => void;
   onPlayPlaylist: (playlist: Playlist) => void;
   onOpenUpload: () => void;
-  onOpenLegal: (kind: 'privacy' | 'terms') => void;
+  onOpenLegal: (kind: 'privacy' | 'terms' | 'copyright') => void;
   canModerate?: boolean;
   onOpenModeration?: () => void;
 }
@@ -192,7 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {!collapsed && (
-        <div className="px-4 py-3 border-t border-white/[0.08] flex items-center gap-3 text-[11px] text-[#777777]">
+        <div className="px-4 py-3 border-t border-white/[0.08] flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#777777]">
           <button
             type="button"
             onClick={() => onOpenLegal('privacy')}
@@ -207,6 +207,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="hover:text-white cursor-pointer"
           >
             이용약관
+          </button>
+          <span>•</span>
+          <button
+            type="button"
+            onClick={() => onOpenLegal('copyright')}
+            className="hover:text-white cursor-pointer"
+          >
+            저작권 정책
           </button>
         </div>
       )}

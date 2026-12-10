@@ -67,6 +67,7 @@ export interface Track {
   creatorUserId?: string | null;
   moderationStatus?: 'pending' | 'approved' | 'rejected';
   moderationNote?: string | null;
+  audioSha256?: string | null;
   earningsWon?: number;
   adImpressions?: number;
 }

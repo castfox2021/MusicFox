@@ -410,7 +410,18 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
                             <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-[#fbbf24]">
                               {t.moderation_status ?? 'approved'}
                             </span>
+                            {t.copyright_status === 'review_required' && (
+                              <span
+                                title={t.copyright_note || '동일 음원 해시 중복 감지'}
+                                className="px-2 py-0.5 rounded-full bg-red-500/20 text-[10px] font-semibold text-red-300"
+                              >
+                                저작권 확인 필요
+                              </span>
+                            )}
                           </div>
+                          {t.copyright_status === 'review_required' && t.copyright_note && (
+                            <div className="text-[11px] text-red-300">{t.copyright_note}</div>
+                          )}
                           <div className="text-xs text-[#aaaaaa]">
                             업로더: {t.creator_display_name || '알 수 없음'} (
                             {t.creator_email || '이메일 없음'})
