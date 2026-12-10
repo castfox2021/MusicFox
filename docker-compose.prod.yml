@@ -38,6 +38,10 @@ services:
       GOOGLE_PLAY_PACKAGE_NAME: ${GOOGLE_PLAY_PACKAGE_NAME:-com.castfox.musicfox}
       GOOGLE_PLAY_PRODUCT_ID: ${GOOGLE_PLAY_PRODUCT_ID:-musicfox_premium_monthly}
       GOOGLE_RTDN_VERIFICATION_TOKEN: ${GOOGLE_RTDN_VERIFICATION_TOKEN:-}
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-MusicFox <noreply@musicfox.live>}
+      MAIL_WEBHOOK_URL: ${MAIL_WEBHOOK_URL:-}
     volumes:
       - media_data:/app/media
 

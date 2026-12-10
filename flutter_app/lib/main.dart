@@ -1391,6 +1391,13 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
   }
 
   void _openUploadSheet() {
+    if (_authToken == null || _authToken!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('음악 및 뮤직비디오를 올리려면 먼저 로그인해 주세요.')),
+      );
+      _openLoginSheet();
+      return;
+    }
     final titleCtrl = TextEditingController();
     final promptCtrl = TextEditingController();
     bool isAiGenerated = true;

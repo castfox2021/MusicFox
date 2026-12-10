@@ -51,7 +51,6 @@ import {
   apiFetchMyTracks,
   apiFetchRecommendations,
   apiFetchTracks,
-  type ApiTrackRow,
   apiGetPlaybackUrls,
   apiRecordPlay,
   apiStartPlaySession,
@@ -63,12 +62,14 @@ import {
   apiTipTrack,
   apiUpdateMembership,
   apiWithdrawCreatorEarnings,
+  getAuthToken,
   onUnauthorized,
   setAuthToken,
 } from './services/api';
-import { buildDynamicCatalog, resolveAlbumId, resolveArtistId } from './utils/catalog';
+import { buildDynamicCatalog } from './utils/catalog';
 import { copyTextToClipboard } from './utils/clipboard';
 import { loadPlayerPrefs, savePlayerPrefs } from './utils/playerPrefs';
+import { mapApiTrackRow } from './utils/trackMapper';
 
 export function App() {
   const initialPrefsRef = useRef(loadPlayerPrefs());
@@ -243,66 +244,10 @@ export function App() {
     });
   };
 
-  const mapApiTrackRow = useCallback((r: ApiTrackRow): Track => {
-    const artistName = r.artist || 'FoxCreator';
-    const albumTitle = r.album || 'AI Creator Single';
-    return {
-      id: String(r.id),
-      title: r.title,
-      artist: artistName,
-      artistId: resolveArtistId(artistName, ARTISTS),
-      album: albumTitle,
-      albumId: resolveAlbumId(artistName, albumTitle, ALBUMS),
-      year: 2026,
-      durationSec: Number(r.duration_sec) || 195,
-      plays: `재생 ${Number(r.plays_count ?? 0).toLocaleString()}회`,
-      genre: r.genre || '신스팝',
-      moods: (r.moods?.length ? r.moods : ['휴식']) as MoodFilter[],
-      accentColor: r.accent_color || '#ff4e45',
-      secondaryColor: r.secondary_color || '#2b1055',
-      artPattern: 'fox',
-      audio: {
-        bpm: 104,
-        rootMidi: 57,
-        scale: 'minor',
-        chords: [
-          [57, 60, 64, 67],
-          [53, 57, 60, 64],
-          [55, 59, 62, 67],
-          [52, 55, 59, 64],
-        ],
-        synthType: 'chill',
-      },
-      lyrics:
-        Array.isArray(r.lyrics) && r.lyrics.length > 0
-          ? r.lyrics
-          : [r.ai_prompt || '크리에이터가 업로드한 오리지널 트랙입니다.'],
-      isAiGenerated: r.is_ai_generated,
-      aiTool: r.ai_tool,
-      aiPrompt: r.ai_prompt,
-      audioUrl: r.audio_url,
-      thumbnailUrl: r.thumbnail_url ?? null,
-      audioKey: r.audio_key ?? null,
-      videoKey: r.video_key ?? null,
-      thumbnailKey: r.thumbnail_key ?? null,
-      mediaType: r.media_type ?? 'audio',
-      creatorUserId: r.creator_user_id ?? null,
-      uploadedByUser: Boolean(
-        currentUserIdRef.current &&
-          r.creator_user_id &&
-          r.creator_user_id === currentUserIdRef.current
-      ),
-      moderationStatus: r.moderation_status ?? 'approved',
-      moderationNote: r.moderation_note ?? null,
-      earningsWon: Number(r.earnings_won ?? 0),
-      adImpressions: Number(r.ad_impressions ?? 0),
-    };
-  }, []);
-
   const syncMyTracksFromServer = useCallback(() => {
     void apiFetchMyTracks().then((rows) => {
       if (!rows || rows.length === 0) return;
-      const mapped = rows.map(mapApiTrackRow);
+      const mapped = rows.map((r) => mapApiTrackRow(r, currentUserIdRef.current));
       setTracks((prev) => {
         const byId = new Map(mapped.map((m) => [m.id, m]));
         const updatedPrev = prev.map((t) => byId.get(t.id) ?? t);
@@ -311,24 +256,32 @@ export function App() {
         return [...newMine, ...updatedPrev];
       });
     });
-  }, [mapApiTrackRow]);
+  }, []);
 
   const loadCatalogTracks = useCallback(() => {
     void apiFetchTracks().then((rows) => {
       if (!rows) return;
       catalogLoadedRef.current = true;
       if (rows.length === 0) return;
-      const mapped = rows.map(mapApiTrackRow);
+      const mapped = rows.map((r) => mapApiTrackRow(r, currentUserIdRef.current));
+      const approvedById = new Map(mapped.map((m) => [m.id, m]));
+      const seedIds = new Set(TRACKS.map((t) => t.id));
 
       setTracks((prev) => {
-        const existingIds = new Set(prev.map((t) => t.id));
+        const updatedPrev = prev
+          .filter((t) => seedIds.has(t.id) || t.uploadedByUser || approvedById.has(t.id))
+          .map((t) => approvedById.get(t.id) ?? t);
+        const existingIds = new Set(updatedPrev.map((t) => t.id));
         const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
-        return [...newFromDb, ...prev];
+        return [...newFromDb, ...updatedPrev];
       });
       setQueue((prev) => {
-        const existingIds = new Set(prev.map((t) => t.id));
+        const updatedPrev = prev
+          .filter((t) => seedIds.has(t.id) || approvedById.has(t.id))
+          .map((t) => approvedById.get(t.id) ?? t);
+        const existingIds = new Set(updatedPrev.map((t) => t.id));
         const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
-        return [...newFromDb, ...prev];
+        return [...newFromDb, ...updatedPrev];
       });
 
       const sharedId = initialSharedTrackIdRef.current;
@@ -834,10 +787,14 @@ export function App() {
     setRepeat((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'));
   };
 
-  const toggleLike = (trackId: string) => {
+  const toggleLike = async (trackId: string) => {
     const willLike = !likedIds.has(trackId);
     if (user.loggedIn && user.id) {
-      void apiSetLike(trackId, willLike);
+      const ok = await apiSetLike(trackId, willLike);
+      if (!ok) {
+        showToast('좋아요 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
     }
     setLikedIds((prev) => {
       const next = new Set(prev);
@@ -916,9 +873,11 @@ export function App() {
         accent_color: pick[0],
         secondary_color: pick[1],
       });
-      if (created?.id) {
-        playlistId = created.id;
+      if (!created?.id) {
+        showToast('재생목록 생성에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
       }
+      playlistId = created.id;
     }
     const newPl: Playlist = {
       id: playlistId,
@@ -935,9 +894,13 @@ export function App() {
     showToast(`"${title}" 재생목록이 만들어졌습니다.`);
   };
 
-  const handleAddTrackToPlaylist = (playlistId: string, trackId: string) => {
+  const handleAddTrackToPlaylist = async (playlistId: string, trackId: string) => {
     if (user.loggedIn && user.id) {
-      void apiAddTrackToPlaylist(playlistId, trackId);
+      const updated = await apiAddTrackToPlaylist(playlistId, trackId);
+      if (!updated) {
+        showToast('재생목록에 추가하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
     }
     setPlaylists((prev) =>
       prev.map((pl) => {
@@ -950,9 +913,13 @@ export function App() {
     showToast(`"${targetPl?.title ?? '재생목록'}"에 추가되었습니다.`);
   };
 
-  const handleRemoveFromPlaylist = (playlistId: string, trackId: string) => {
+  const handleRemoveFromPlaylist = async (playlistId: string, trackId: string) => {
     if (user.loggedIn && user.id) {
-      void apiRemoveTrackFromPlaylist(playlistId, trackId);
+      const updated = await apiRemoveTrackFromPlaylist(playlistId, trackId);
+      if (!updated) {
+        showToast('재생목록에서 삭제하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
     }
     setPlaylists((prev) =>
       prev.map((pl) =>
@@ -990,50 +957,59 @@ export function App() {
     }
   };
 
+  const openUploadModal = (remixTrack: Track | null = null) => {
+    if (!user.loggedIn || !getAuthToken()) {
+      showToast('음악 및 뮤직비디오를 올리려면 먼저 로그인해 주세요.');
+      setAuthModalOpen(true);
+      return;
+    }
+    setRemixSourceTrack(remixTrack);
+    setUploadModalOpen(true);
+  };
+
   const handleUploadAiTrack = async (newTrack: Track): Promise<boolean> => {
-    if (user.loggedIn && user.id) {
-      const res = await apiCreateTrackDetailed({
-        title: newTrack.title,
-        artist: newTrack.artist,
-        genre: newTrack.genre,
-        moods: newTrack.moods,
-        is_ai_generated: newTrack.isAiGenerated,
-        ai_tool: newTrack.aiTool,
-        ai_prompt: newTrack.aiPrompt,
-        duration_sec: newTrack.durationSec,
-        audio_key: newTrack.audioKey,
-        video_key: newTrack.videoKey,
-        thumbnail_key: newTrack.thumbnailKey,
-        lyrics: newTrack.lyrics,
-        inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
-        audio_sha256: newTrack.audioSha256 ?? null,
-        rights_attested: true,
-      });
-      if (!res.ok || !res.track.id) {
-        showToast(res.ok ? '서버 트랙 등록에 실패했습니다.' : res.error);
-        return false;
-      }
-      const created = res.track;
-      const syncedTrack: Track = {
-        ...newTrack,
-        id: String(created.id),
-        creatorUserId: user.id,
-        uploadedByUser: true,
-        moderationStatus: 'pending',
-        thumbnailUrl:
-          typeof created.thumbnail_url === 'string'
-            ? created.thumbnail_url
-            : newTrack.thumbnailUrl,
-      };
-      setTracks((prev) => [syncedTrack, ...prev]);
-      playTrack(syncedTrack, [syncedTrack, ...tracks]);
-      showToast(`"${syncedTrack.title}" 비공개 등록 완료! 관리자 검수 승인 후 공개됩니다.`);
-      return true;
+    if (!user.loggedIn || !user.id || !getAuthToken()) {
+      showToast('로그인 후 음악 및 뮤직비디오를 업로드할 수 있습니다.');
+      setAuthModalOpen(true);
+      return false;
     }
 
-    setTracks((prev) => [newTrack, ...prev]);
-    playTrack(newTrack, [newTrack, ...tracks]);
-    showToast(`"${newTrack.title}" (데모 세션) 업로드 완료! 실제 저장을 위해 로그인해 주세요.`);
+    const res = await apiCreateTrackDetailed({
+      title: newTrack.title,
+      artist: newTrack.artist,
+      genre: newTrack.genre,
+      moods: newTrack.moods,
+      is_ai_generated: newTrack.isAiGenerated,
+      ai_tool: newTrack.aiTool,
+      ai_prompt: newTrack.aiPrompt,
+      duration_sec: newTrack.durationSec,
+      audio_key: newTrack.audioKey,
+      video_key: newTrack.videoKey,
+      thumbnail_key: newTrack.thumbnailKey,
+      lyrics: newTrack.lyrics,
+      inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
+      audio_sha256: newTrack.audioSha256 ?? null,
+      rights_attested: true,
+    });
+    if (!res.ok || !res.track.id) {
+      showToast(res.ok ? '서버 트랙 등록에 실패했습니다.' : res.error);
+      return false;
+    }
+    const created = res.track;
+    const syncedTrack: Track = {
+      ...newTrack,
+      id: String(created.id),
+      creatorUserId: user.id,
+      uploadedByUser: true,
+      moderationStatus: 'pending',
+      thumbnailUrl:
+        typeof created.thumbnail_url === 'string'
+          ? created.thumbnail_url
+          : newTrack.thumbnailUrl,
+    };
+    setTracks((prev) => [syncedTrack, ...prev]);
+    playTrack(syncedTrack, [syncedTrack, ...tracks]);
+    showToast(`"${syncedTrack.title}" 비공개 등록 완료! 관리자 검수 승인 후 공개됩니다.`);
     return true;
   };
 
@@ -1158,10 +1134,14 @@ export function App() {
     });
   };
 
-  const toggleSubscribeArtist = (artistId: string) => {
+  const toggleSubscribeArtist = async (artistId: string) => {
     const willSubscribe = !subscribedArtistIds.has(artistId);
     if (user.loggedIn && user.id) {
-      void apiSetSubscription(artistId, willSubscribe);
+      const ok = await apiSetSubscription(artistId, willSubscribe);
+      if (!ok) {
+        showToast('구독 상태 변경에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
     }
     setSubscribedArtistIds((prev) => {
       const next = new Set(prev);
@@ -1324,7 +1304,7 @@ export function App() {
         onPlayTrack={(track) => playTrack(track, publicTracks)}
         onNotify={showToast}
         user={user}
-        onOpenUpload={() => setUploadModalOpen(true)}
+        onOpenUpload={() => openUploadModal()}
         onOpenMembership={() => {
           if (!user.loggedIn) {
             setAuthModalOpen(true);
@@ -1351,7 +1331,7 @@ export function App() {
           likedCount={likedIds.size}
           onCreatePlaylist={() => setCreateModalOpen(true)}
           onPlayPlaylist={handlePlayPlaylist}
-          onOpenUpload={() => setUploadModalOpen(true)}
+          onOpenUpload={() => openUploadModal()}
           onOpenLegal={(kind) => {
             setAdminPage(false);
             setLegalPage(kind);
@@ -1457,15 +1437,9 @@ export function App() {
               onOpenDetail={handleOpenDetail}
               onToggleLike={toggleLike}
               onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
-              onOpenUpload={() => {
-                setRemixSourceTrack(null);
-                setUploadModalOpen(true);
-              }}
+              onOpenUpload={() => openUploadModal(null)}
               onCopyPrompt={handleCopyPrompt}
-              onRemixPrompt={(track) => {
-                setRemixSourceTrack(track);
-                setUploadModalOpen(true);
-              }}
+              onRemixPrompt={(track) => openUploadModal(track)}
               onPlayNextInQueue={handlePlayNextInQueue}
               onAddToQueue={handleAddToQueue}
               onShareTrack={handleShareTrack}
@@ -1500,7 +1474,7 @@ export function App() {
               user={user}
               tracks={tracks}
               onPlayTrack={playTrack}
-              onOpenUpload={() => setUploadModalOpen(true)}
+              onOpenUpload={() => openUploadModal()}
               onOpenMembership={() => setMembershipModalOpen(true)}
               onTriggerAdTest={() => triggerAd(true)}
               onRedeemPoints={handleRedeemPoints}

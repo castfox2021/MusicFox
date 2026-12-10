@@ -1388,11 +1388,27 @@ async function attachSignedThumbnails(
 }
 
 app.get('/api/tracks', async (req, res) => {
+  const limit = Math.max(1, Math.min(100, Number(req.query.limit ?? 60) || 60));
+  const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
+  const paginated = req.query.paginated === '1';
   try {
-    const result = await pool.query(
-      `SELECT * FROM tracks WHERE moderation_status = 'approved' ORDER BY created_at DESC`
-    );
+    const [countRes, result] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total FROM tracks WHERE moderation_status = 'approved'`),
+      pool.query(
+        `SELECT * FROM tracks
+         WHERE moderation_status = 'approved'
+         ORDER BY created_at DESC
+         LIMIT $1 OFFSET $2`,
+        [limit, offset]
+      ),
+    ]);
+    const total = countRes.rows[0]?.total ?? 0;
     const rows = await attachSignedThumbnails(result.rows, getApiOrigin(req));
+    res.setHeader('X-Total-Count', String(total));
+    if (paginated) {
+      res.json({ tracks: rows, total, limit, offset });
+      return;
+    }
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: String(err) });
@@ -1402,7 +1418,7 @@ app.get('/api/tracks', async (req, res) => {
 app.get('/api/me/tracks', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const result = await pool.query(
-      `SELECT * FROM tracks WHERE creator_user_id = $1 ORDER BY created_at DESC`,
+      `SELECT * FROM tracks WHERE creator_user_id = $1 ORDER BY created_at DESC LIMIT 100`,
       [req.userId]
     );
     const rows = await attachSignedThumbnails(result.rows, getApiOrigin(req));
@@ -2477,6 +2493,29 @@ app.get('/api/stats', async (_req, res) => {
     res.status(500).json({ error: String(err) });
   }
 });
+
+app.use(
+  (
+    err: unknown,
+    req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        ts: new Date().toISOString(),
+        method: req.method,
+        path: req.originalUrl,
+        error: message,
+      })
+    );
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  }
+);
 
 migrateSchema()
   .then(() => {

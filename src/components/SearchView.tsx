@@ -3,6 +3,7 @@ import { Play, ArrowLeft, Sparkles, History, Trash2 } from 'lucide-react';
 import type { Album, Artist, DetailView, Playlist, Track } from '../types/music';
 import { Artwork } from './Artwork';
 import { formatTime } from '../utils/format';
+import { mapApiTrackRow } from '../utils/trackMapper';
 import {
   apiClearSearchHistory,
   apiFetchSearchHistory,
@@ -36,7 +37,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onClearSearch,
 }) => {
   const [filter, setFilter] = useState<SearchFilter>('전체');
-  const [serverIds, setServerIds] = useState<Set<string> | null>(null);
+  const [serverTracks, setServerTracks] = useState<Track[]>([]);
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
 
   useEffect(() => {
@@ -45,8 +46,8 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   useEffect(() => {
     const trimmed = query.trim();
+    setServerTracks([]);
     if (!trimmed) {
-      setServerIds(null);
       return;
     }
     let cancelled = false;
@@ -57,7 +58,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
     );
     void apiSearchTracks(trimmed, { limit: 30 }).then((res) => {
       if (cancelled || !res) return;
-      setServerIds(new Set(res.tracks.map((t) => String(t.id))));
+      setServerTracks(res.tracks.map((r) => mapApiTrackRow(r)));
     });
     return () => {
       cancelled = true;
@@ -65,9 +66,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
   }, [query]);
 
   const q = query.trim().toLowerCase();
-  const matchedTracks = tracks.filter(
+  const serverIds = new Set(serverTracks.map((t) => t.id));
+  const mergedTrackPool = React.useMemo(() => {
+    const byId = new Map<string, Track>();
+    for (const t of tracks) byId.set(t.id, t);
+    for (const st of serverTracks) {
+      if (!byId.has(st.id)) byId.set(st.id, st);
+    }
+    return Array.from(byId.values());
+  }, [tracks, serverTracks]);
+
+  const matchedTracks = mergedTrackPool.filter(
     (t) =>
-      (serverIds && serverIds.has(t.id)) ||
+      serverIds.has(t.id) ||
       t.title.toLowerCase().includes(q) ||
       t.artist.toLowerCase().includes(q) ||
       t.album.toLowerCase().includes(q) ||
