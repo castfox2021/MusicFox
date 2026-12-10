@@ -294,21 +294,40 @@ class MusicFoxApiService {
     return null;
   }
 
+  Future<List<Track>> fetchMyTracks(String jwt) async {
+    if (jwt.isEmpty) return [];
+    try {
+      final res = await http
+          .get(
+            Uri.parse('$baseUrl/me/tracks'),
+            headers: {'Authorization': 'Bearer $jwt'},
+          )
+          .timeout(const Duration(seconds: 6));
+      if (res.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(res.body);
+        return data.map((e) => Track.fromJson(e as Map<String, dynamic>)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
   Future<void> reportContent({
     required String targetType,
     required String targetId,
     required String reason,
   }) async {
     try {
-      await http.post(
-        Uri.parse('$baseUrl/reports'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'targetType': targetType,
-          'targetId': targetId,
-          'reason': reason,
-        }),
-      );
+      await http
+          .post(
+            Uri.parse('$baseUrl/reports'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'targetType': targetType,
+              'targetId': targetId,
+              'reason': reason,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
     } catch (_) {}
   }
 
@@ -673,5 +692,79 @@ class MusicFoxApiService {
     } catch (e) {
       return {'ok': false, 'error': '네트워크 오류: $e'};
     }
+  }
+
+  Future<Map<String, dynamic>?> requestEmailVerification(String jwt) async {
+    if (jwt.isEmpty) return null;
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/request-email-verification'),
+            headers: {'Authorization': 'Bearer $jwt'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> verifyEmail(String jwt, String code) async {
+    if (jwt.isEmpty) return null;
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/verify-email'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $jwt',
+            },
+            body: jsonEncode({'code': code}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> forgotPassword(String email) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/forgot-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<bool> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/reset-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email,
+              'code': code,
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {}
+    return false;
   }
 }

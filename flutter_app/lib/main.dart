@@ -691,6 +691,8 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
         creatorEarningsWon:
             (userMap['creator_earnings_won'] as num?)?.toInt() ??
                 _user.creatorEarningsWon,
+        emailVerified: userMap['email_verified'] == true,
+        role: userMap['role']?.toString() ?? _user.role,
         createdAt: userMap['created_at'] != null
             ? DateTime.tryParse(userMap['created_at'].toString())
             : _user.createdAt,
@@ -1406,6 +1408,15 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                                 secondaryColor: const Color(0xFF2B1055),
                               );
                           if (!mounted) return;
+                          if (apiCreated != null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  '"${apiCreated.title}" 비공개 등록 완료! 관리자 검수 승인 후 공개됩니다.',
+                                ),
+                              ),
+                            );
+                          }
                           setState(() {
                             _tracks = [created, ..._tracks];
                             _currentTrack = created;
@@ -1414,7 +1425,7 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                           _playTrack(created);
                           if (ctx.mounted) Navigator.pop(ctx);
                         },
-                  child: Text(uploading ? 'R2 업로드 중...' : '업로드 & 바로 재생'),
+                  child: Text(uploading ? 'R2 업로드 중...' : '업로드 (검수 후 공개)'),
                 ),
               ),
             ],

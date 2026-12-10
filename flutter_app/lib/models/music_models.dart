@@ -24,6 +24,8 @@ class Track {
   final Color secondaryColor;
   final int earningsWon;
   final int adImpressions;
+  final String moderationStatus;
+  final String? moderationNote;
 
   const Track({
     required this.id,
@@ -47,6 +49,8 @@ class Track {
     required this.secondaryColor,
     this.earningsWon = 0,
     this.adImpressions = 0,
+    this.moderationStatus = 'approved',
+    this.moderationNote,
   });
 
   factory Track.fromJson(Map<String, dynamic> json) {
@@ -70,6 +74,8 @@ class Track {
       secondaryColor: _parseColor(json['secondary_color'], const Color(0xFF2B1055)),
       earningsWon: (json['earnings_won'] as num?)?.toInt() ?? 0,
       adImpressions: (json['ad_impressions'] as num?)?.toInt() ?? 0,
+      moderationStatus: json['moderation_status']?.toString() ?? 'approved',
+      moderationNote: json['moderation_note']?.toString(),
       lyrics: (json['lyrics'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
@@ -98,6 +104,8 @@ class Track {
         'secondary_color': '#${secondaryColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}',
         'earnings_won': earningsWon,
         'ad_impressions': adImpressions,
+        'moderation_status': moderationStatus,
+        'moderation_note': moderationNote,
       };
 
   static Color _parseColor(dynamic hex, Color fallback) {
@@ -162,6 +170,8 @@ class UserAccount {
   final int foxPoints;
   final int adViewsCount;
   final int creatorEarningsWon;
+  final bool emailVerified;
+  final String role;
   final DateTime? createdAt;
   final DateTime? trialEndsAt;
 
@@ -172,6 +182,8 @@ class UserAccount {
     required this.foxPoints,
     required this.adViewsCount,
     required this.creatorEarningsWon,
+    this.emailVerified = false,
+    this.role = 'user',
     this.createdAt,
     this.trialEndsAt,
   });
@@ -196,6 +208,8 @@ class UserAccount {
     int? foxPoints,
     int? adViewsCount,
     int? creatorEarningsWon,
+    bool? emailVerified,
+    String? role,
     DateTime? createdAt,
     DateTime? trialEndsAt,
   }) {
@@ -206,6 +220,8 @@ class UserAccount {
       foxPoints: foxPoints ?? this.foxPoints,
       adViewsCount: adViewsCount ?? this.adViewsCount,
       creatorEarningsWon: creatorEarningsWon ?? this.creatorEarningsWon,
+      emailVerified: emailVerified ?? this.emailVerified,
+      role: role ?? this.role,
       createdAt: createdAt ?? this.createdAt,
       trialEndsAt: trialEndsAt ?? this.trialEndsAt,
     );

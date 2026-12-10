@@ -346,10 +346,67 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                         icon: const Icon(Icons.flag_outlined, color: Colors.white70),
                         tooltip: '콘텐츠 신고하기',
                         onPressed: () async {
+                          const reasons = [
+                            '저작권 침해 / 무단 도용 의심',
+                            '욕설 · 혐오 · 부적절한 콘텐츠',
+                            '스팸 · 허위 AI 표기 · 사기',
+                          ];
+                          String selected = reasons[0];
+                          final confirmed = await showDialog<String>(
+                            context: context,
+                            builder: (dCtx) => StatefulBuilder(
+                              builder: (dCtx, setDState) => AlertDialog(
+                                backgroundColor: const Color(0xFF1A1A1A),
+                                title: const Text(
+                                  '트랙 신고하기',
+                                  style: TextStyle(color: Colors.white, fontSize: 16),
+                                ),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: reasons
+                                      .map(
+                                        (r) => RadioListTile<String>(
+                                          value: r,
+                                          groupValue: selected,
+                                          activeColor: const Color(0xFFFF4E45),
+                                          title: Text(
+                                            r,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          onChanged: (v) {
+                                            if (v != null) {
+                                              setDState(() => selected = v);
+                                            }
+                                          },
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dCtx),
+                                    child: const Text('취소'),
+                                  ),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFFFF4E45),
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    onPressed: () => Navigator.pop(dCtx, selected),
+                                    child: const Text('신고 접수'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          if (confirmed == null) return;
                           await _api.reportContent(
                             targetType: 'track',
                             targetId: track.id,
-                            reason: 'Reported from iOS/Android app',
+                            reason: confirmed,
                           );
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
