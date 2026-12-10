@@ -31,6 +31,9 @@ interface HomeViewProps {
   onShareTrack: (track: Track) => void;
   onReportTrack?: (track: Track) => void;
   onBlockCreator?: (artist: string) => void;
+  hasMoreTracks?: boolean;
+  loadingMoreTracks?: boolean;
+  onLoadMoreTracks?: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -59,6 +62,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onShareTrack,
   onReportTrack,
   onBlockCreator,
+  hasMoreTracks = false,
+  loadingMoreTracks = false,
+  onLoadMoreTracks,
 }) => {
   const filteredTracks =
     selectedMood === '전체'
@@ -545,6 +551,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
             ))}
           </div>
         </section>
+
+        {hasMoreTracks && onLoadMoreTracks && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              disabled={loadingMoreTracks}
+              onClick={onLoadMoreTracks}
+              className="px-6 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-sm font-semibold text-white border border-white/15 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {loadingMoreTracks ? '불러오는 중...' : '공개 트랙 더 보기'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

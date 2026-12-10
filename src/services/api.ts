@@ -500,6 +500,17 @@ export async function apiFetchTracks(): Promise<ApiTrackRow[] | null> {
   return apiFetch<ApiTrackRow[]>('/tracks');
 }
 
+export async function apiFetchTracksPage(params?: {
+  limit?: number;
+  offset?: number;
+}): Promise<{ tracks: ApiTrackRow[]; total: number; limit: number; offset: number } | null> {
+  const limit = params?.limit ?? 60;
+  const offset = params?.offset ?? 0;
+  return apiFetch<{ tracks: ApiTrackRow[]; total: number; limit: number; offset: number }>(
+    `/tracks?paginated=1&limit=${encodeURIComponent(String(limit))}&offset=${encodeURIComponent(String(offset))}`
+  );
+}
+
 export async function apiFetchMyTracks(): Promise<ApiTrackRow[] | null> {
   if (!getAuthToken()) return null;
   return apiFetch<ApiTrackRow[]>('/me/tracks');

@@ -50,7 +50,7 @@ import {
   apiFetchMe,
   apiFetchMyTracks,
   apiFetchRecommendations,
-  apiFetchTracks,
+  apiFetchTracksPage,
   apiGetPlaybackUrls,
   apiRecordPlay,
   apiStartPlaySession,
@@ -97,6 +97,9 @@ export function App() {
   );
   const catalogLoadedRef = useRef(false);
   const isPoppingHistoryRef = useRef(false);
+  const [hasMoreTracks, setHasMoreTracks] = useState(false);
+  const [loadingMoreTracks, setLoadingMoreTracks] = useState(false);
+  const catalogOffsetRef = useRef(0);
 
   const [tracks, setTracks] = useState<Track[]>(TRACKS);
   const [blockedArtists, setBlockedArtists] = useState<Set<string>>(() => new Set());
@@ -259,9 +262,12 @@ export function App() {
   }, []);
 
   const loadCatalogTracks = useCallback(() => {
-    void apiFetchTracks().then((rows) => {
-      if (!rows) return;
+    void apiFetchTracksPage({ limit: 60, offset: 0 }).then((page) => {
+      if (!page) return;
       catalogLoadedRef.current = true;
+      const rows = page.tracks;
+      catalogOffsetRef.current = rows.length;
+      setHasMoreTracks(rows.length < page.total);
       if (rows.length === 0) return;
       const mapped = rows.map((r) => mapApiTrackRow(r, currentUserIdRef.current));
       const approvedById = new Map(mapped.map((m) => [m.id, m]));
@@ -312,6 +318,34 @@ export function App() {
       }
     });
   }, []);
+
+  const loadMoreTracks = useCallback(async () => {
+    if (loadingMoreTracks || !hasMoreTracks) return;
+    setLoadingMoreTracks(true);
+    try {
+      const page = await apiFetchTracksPage({
+        limit: 60,
+        offset: catalogOffsetRef.current,
+      });
+      if (!page) return;
+      const mapped = page.tracks.map((r) => mapApiTrackRow(r, currentUserIdRef.current));
+      catalogOffsetRef.current += page.tracks.length;
+      setHasMoreTracks(catalogOffsetRef.current < page.total);
+      if (mapped.length === 0) return;
+      setTracks((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const nextTracks = mapped.filter((m) => !existingIds.has(m.id));
+        return [...prev, ...nextTracks];
+      });
+      setQueue((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const nextTracks = mapped.filter((m) => !existingIds.has(m.id));
+        return [...prev, ...nextTracks];
+      });
+    } finally {
+      setLoadingMoreTracks(false);
+    }
+  }, [loadingMoreTracks, hasMoreTracks]);
 
   // Network online/offline & 401 session expiration listeners
   useEffect(() => {
@@ -1445,6 +1479,9 @@ export function App() {
               onShareTrack={handleShareTrack}
               onReportTrack={handleReportTrack}
               onBlockCreator={handleBlockCreator}
+              hasMoreTracks={hasMoreTracks}
+              loadingMoreTracks={loadingMoreTracks}
+              onLoadMoreTracks={loadMoreTracks}
             />
           ) : activeTab === 'explore' ? (
             <ExploreView
