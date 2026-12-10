@@ -28,6 +28,14 @@ export const SamplesView: React.FC<SamplesViewProps> = ({
   const lastWheelRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
 
+  if (tracks.length === 0) {
+    return (
+      <div className="h-full flex items-center justify-center p-6 text-sm text-[#aaaaaa]">
+        표시할 공개 샘플 트랙이 없습니다.
+      </div>
+    );
+  }
+
   const track = tracks[index % tracks.length];
   if (!track) return null;
 

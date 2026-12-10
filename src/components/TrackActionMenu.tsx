@@ -31,14 +31,24 @@ export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   return (
     <div ref={menuRef} className="relative">
       <button
         type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="추가 옵션"
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);
@@ -50,7 +60,10 @@ export const TrackActionMenu: React.FC<TrackActionMenuProps> = ({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-8 w-44 bg-[#282828] border border-white/15 rounded-xl shadow-2xl py-1.5 z-50 text-xs">
+        <div
+          role="menu"
+          className="absolute right-0 top-8 w-44 bg-[#282828] border border-white/15 rounded-xl shadow-2xl py-1.5 z-50 text-xs"
+        >
           <button
             type="button"
             onClick={() => {

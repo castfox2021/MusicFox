@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
   fox_points INTEGER NOT NULL DEFAULT 0 CHECK (fox_points >= 0),
   ad_views_count INTEGER NOT NULL DEFAULT 0,
   creator_earnings_won INTEGER NOT NULL DEFAULT 0,
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'moderator', 'admin')),
   trial_ends_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -48,6 +50,9 @@ CREATE TABLE IF NOT EXISTS tracks (
   media_type TEXT NOT NULL DEFAULT 'audio' CHECK (media_type IN ('audio', 'video', 'both')),
   monetized BOOLEAN NOT NULL DEFAULT TRUE,
   inspired_by_track_id TEXT,
+  moderation_status TEXT NOT NULL DEFAULT 'approved' CHECK (moderation_status IN ('pending', 'approved', 'rejected')),
+  moderation_note TEXT NOT NULL DEFAULT '',
+  reviewed_at TIMESTAMPTZ,
   accent_color TEXT NOT NULL DEFAULT '#ff4e45',
   secondary_color TEXT NOT NULL DEFAULT '#2b1055',
   plays_count BIGINT NOT NULL DEFAULT 0,

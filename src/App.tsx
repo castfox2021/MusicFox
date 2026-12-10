@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Home, PlaySquare, Compass, Library, WifiOff } from 'lucide-react';
 import {
   ALBUMS,
   ARTISTS,
@@ -34,6 +35,8 @@ import { AdBannerBar, MembershipModal } from './components/MembershipAdModal';
 import { UploadAiTrackModal } from './components/UploadAiTrackModal';
 import { AuthModal } from './components/AuthModal';
 import { LegalView } from './components/LegalView';
+import { AdminModerationView } from './components/AdminModerationView';
+import { ReportModal } from './components/ReportModal';
 import {
   apiAddTrackToPlaylist,
   apiCompleteAd,
@@ -44,8 +47,10 @@ import {
   apiFetchAdConfig,
   apiFetchLibrary,
   apiFetchMe,
+  apiFetchMyTracks,
   apiFetchRecommendations,
   apiFetchTracks,
+  type ApiTrackRow,
   apiGetPlaybackUrls,
   apiRecordPlay,
   apiStartPlaySession,
@@ -57,9 +62,11 @@ import {
   apiTipTrack,
   apiUpdateMembership,
   apiWithdrawCreatorEarnings,
+  onUnauthorized,
   setAuthToken,
 } from './services/api';
 import { buildDynamicCatalog, resolveAlbumId, resolveArtistId } from './utils/catalog';
+import { copyTextToClipboard } from './utils/clipboard';
 
 export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -70,11 +77,19 @@ export function App() {
     if (p === '/terms') return 'terms';
     return null;
   });
+  const [adminPage, setAdminPage] = useState<boolean>(
+    () => window.location.pathname === '/admin'
+  );
   const [activeDetail, setActiveDetail] = useState<DetailView | null>(null);
   const [selectedMood, setSelectedMood] = useState<MoodFilter>('전체');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [submittedSearch, setSubmittedSearch] = useState('');
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const catalogLoadedRef = useRef(false);
+  const isPoppingHistoryRef = useRef(false);
 
   const [tracks, setTracks] = useState<Track[]>(TRACKS);
   const [blockedArtists, setBlockedArtists] = useState<Set<string>>(() => new Set());
@@ -135,6 +150,7 @@ export function App() {
   const [membershipModalOpen, setMembershipModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [playlistTargetTrack, setPlaylistTargetTrack] = useState<Track | null>(null);
+  const [reportTargetTrack, setReportTargetTrack] = useState<Track | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [recommendedIds, setRecommendedIds] = useState<string[]>([]);
   const playRequestIdRef = useRef(0);
@@ -143,12 +159,24 @@ export function App() {
   const adStartedAtRef = useRef<number>(0);
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
+  const initialSharedTrackIdRef = useRef<string | null>(
+    new URLSearchParams(window.location.search).get('track')
+  );
+  const userSelectedTrackRef = useRef(false);
   const currentUserIdRef = useRef<string | undefined>(undefined);
   currentUserIdRef.current = user.id;
 
-  const { artists: dynamicArtists, albums: dynamicAlbums } = useMemo(
-    () => buildDynamicCatalog(tracks, ARTISTS, ALBUMS),
+  const publicTracks = useMemo(
+    () =>
+      tracks.filter(
+        (t) => t.moderationStatus !== 'pending' && t.moderationStatus !== 'rejected'
+      ),
     [tracks]
+  );
+
+  const { artists: dynamicArtists, albums: dynamicAlbums } = useMemo(
+    () => buildDynamicCatalog(publicTracks, ARTISTS, ALBUMS),
+    [publicTracks]
   );
 
   useEffect(() => {
@@ -187,6 +215,189 @@ export function App() {
     });
   };
 
+  const mapApiTrackRow = useCallback((r: ApiTrackRow): Track => {
+    const artistName = r.artist || 'FoxCreator';
+    const albumTitle = r.album || 'AI Creator Single';
+    return {
+      id: String(r.id),
+      title: r.title,
+      artist: artistName,
+      artistId: resolveArtistId(artistName, ARTISTS),
+      album: albumTitle,
+      albumId: resolveAlbumId(artistName, albumTitle, ALBUMS),
+      year: 2026,
+      durationSec: Number(r.duration_sec) || 195,
+      plays: `재생 ${Number(r.plays_count ?? 0).toLocaleString()}회`,
+      genre: r.genre || '신스팝',
+      moods: (r.moods?.length ? r.moods : ['휴식']) as MoodFilter[],
+      accentColor: r.accent_color || '#ff4e45',
+      secondaryColor: r.secondary_color || '#2b1055',
+      artPattern: 'fox',
+      audio: {
+        bpm: 104,
+        rootMidi: 57,
+        scale: 'minor',
+        chords: [
+          [57, 60, 64, 67],
+          [53, 57, 60, 64],
+          [55, 59, 62, 67],
+          [52, 55, 59, 64],
+        ],
+        synthType: 'chill',
+      },
+      lyrics:
+        Array.isArray(r.lyrics) && r.lyrics.length > 0
+          ? r.lyrics
+          : [r.ai_prompt || '크리에이터가 업로드한 오리지널 트랙입니다.'],
+      isAiGenerated: r.is_ai_generated,
+      aiTool: r.ai_tool,
+      aiPrompt: r.ai_prompt,
+      audioUrl: r.audio_url,
+      thumbnailUrl: r.thumbnail_url ?? null,
+      audioKey: r.audio_key ?? null,
+      videoKey: r.video_key ?? null,
+      thumbnailKey: r.thumbnail_key ?? null,
+      mediaType: r.media_type ?? 'audio',
+      creatorUserId: r.creator_user_id ?? null,
+      uploadedByUser: Boolean(
+        currentUserIdRef.current &&
+          r.creator_user_id &&
+          r.creator_user_id === currentUserIdRef.current
+      ),
+      moderationStatus: r.moderation_status ?? 'approved',
+      moderationNote: r.moderation_note ?? null,
+      earningsWon: Number(r.earnings_won ?? 0),
+      adImpressions: Number(r.ad_impressions ?? 0),
+    };
+  }, []);
+
+  const syncMyTracksFromServer = useCallback(() => {
+    void apiFetchMyTracks().then((rows) => {
+      if (!rows || rows.length === 0) return;
+      const mapped = rows.map(mapApiTrackRow);
+      setTracks((prev) => {
+        const byId = new Map(mapped.map((m) => [m.id, m]));
+        const updatedPrev = prev.map((t) => byId.get(t.id) ?? t);
+        const existingIds = new Set(updatedPrev.map((t) => t.id));
+        const newMine = mapped.filter((m) => !existingIds.has(m.id));
+        return [...newMine, ...updatedPrev];
+      });
+    });
+  }, [mapApiTrackRow]);
+
+  const loadCatalogTracks = useCallback(() => {
+    void apiFetchTracks().then((rows) => {
+      if (!rows) return;
+      catalogLoadedRef.current = true;
+      if (rows.length === 0) return;
+      const mapped = rows.map(mapApiTrackRow);
+
+      setTracks((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
+        return [...newFromDb, ...prev];
+      });
+      setQueue((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
+        return [...newFromDb, ...prev];
+      });
+
+      const sharedId = initialSharedTrackIdRef.current;
+      if (sharedId && !userSelectedTrackRef.current) {
+        const target =
+          mapped.find((m) => m.id === sharedId) ??
+          TRACKS.find((t) => t.id === sharedId);
+        if (target) {
+          setCurrentTrack(target);
+          setCurrentTime(0);
+          if (target.audioKey || target.videoKey) {
+            void apiGetPlaybackUrls(target.id).then((urls) => {
+              if (userSelectedTrackRef.current || !urls) return;
+              setCurrentTrack((prev) =>
+                prev.id === target.id
+                  ? {
+                      ...prev,
+                      audioUrl: urls.audioUrl ?? prev.audioUrl,
+                      videoUrl: urls.videoUrl ?? prev.videoUrl,
+                    }
+                  : prev
+              );
+            });
+          }
+        } else {
+          showToast('공유된 트랙을 찾을 수 없거나 비공개/중단된 상태입니다.');
+        }
+      }
+    });
+  }, []);
+
+  // Network online/offline & 401 session expiration listeners
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (!catalogLoadedRef.current) {
+        loadCatalogTracks();
+      }
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    const unsubscribeUnauth = onUnauthorized(() => {
+      currentUserIdRef.current = undefined;
+      setUser({
+        loggedIn: false,
+        name: '게스트',
+        tier: 'free',
+        foxPoints: 0,
+        adViewsCount: 0,
+        creatorEarningsWon: 0,
+      });
+      clearUserLibrary();
+      setToast('세션이 만료되었습니다. 다시 로그인해주세요.');
+    });
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      unsubscribeUnauth();
+    };
+  }, [loadCatalogTracks]);
+
+  // Browser history (back/forward) synchronization
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => {
+      const state = e.state as {
+        activeTab?: NavTab;
+        activeDetail?: DetailView | null;
+        submittedSearch?: string;
+        legalPage?: 'privacy' | 'terms' | null;
+      } | null;
+
+      isPoppingHistoryRef.current = true;
+      if (state) {
+        setActiveTab(state.activeTab ?? 'home');
+        setActiveDetail(state.activeDetail ?? null);
+        setSubmittedSearch(state.submittedSearch ?? '');
+        setLegalPage(state.legalPage ?? null);
+        setAdminPage(window.location.pathname === '/admin');
+      } else {
+        const p = window.location.pathname;
+        setLegalPage(p === '/privacy' ? 'privacy' : p === '/terms' ? 'terms' : null);
+        setAdminPage(p === '/admin');
+        setActiveDetail(null);
+        setSubmittedSearch('');
+        setActiveTab('home');
+      }
+      setIsExpanded(false);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   // Restore authenticated user session & load live PostgreSQL tracks
   useEffect(() => {
     void apiFetchAdConfig().then((cfg) => {
@@ -205,6 +416,8 @@ export function App() {
         foxPoints: me.fox_points,
         adViewsCount: me.ad_views_count,
         creatorEarningsWon: me.creator_earnings_won,
+        emailVerified: Boolean(me.email_verified),
+        role: me.role ?? 'user',
         createdAt: me.created_at,
         trialEndsAt: me.trial_ends_at ?? null,
       });
@@ -214,71 +427,11 @@ export function App() {
         )
       );
       syncLibraryFromServer(me.display_name);
+      syncMyTracksFromServer();
     });
 
-    void apiFetchTracks().then((rows) => {
-      if (!rows || rows.length === 0) return;
-      const mapped: Track[] = rows.map((r) => {
-        const artistName = r.artist || 'FoxCreator';
-        const albumTitle = r.album || 'AI Creator Single';
-        return {
-        id: String(r.id),
-        title: r.title,
-        artist: artistName,
-        artistId: resolveArtistId(artistName, ARTISTS),
-        album: albumTitle,
-        albumId: resolveAlbumId(artistName, albumTitle, ALBUMS),
-        year: 2026,
-        durationSec: Number(r.duration_sec) || 195,
-        plays: `재생 ${Number(r.plays_count ?? 0).toLocaleString()}회`,
-        genre: r.genre || '신스팝',
-        moods: (r.moods?.length ? r.moods : ['휴식']) as MoodFilter[],
-        accentColor: r.accent_color || '#ff4e45',
-        secondaryColor: r.secondary_color || '#2b1055',
-        artPattern: 'fox',
-        audio: {
-          bpm: 104,
-          rootMidi: 57,
-          scale: 'minor',
-          chords: [
-            [57, 60, 64, 67],
-            [53, 57, 60, 64],
-            [55, 59, 62, 67],
-            [52, 55, 59, 64],
-          ],
-          synthType: 'chill',
-        },
-        lyrics:
-          Array.isArray(r.lyrics) && r.lyrics.length > 0
-            ? r.lyrics
-            : [r.ai_prompt || '크리에이터가 업로드한 오리지널 트랙입니다.'],
-        isAiGenerated: r.is_ai_generated,
-        aiTool: r.ai_tool,
-        aiPrompt: r.ai_prompt,
-        audioUrl: r.audio_url,
-        thumbnailUrl: r.thumbnail_url ?? null,
-        audioKey: r.audio_key ?? null,
-        videoKey: r.video_key ?? null,
-        thumbnailKey: r.thumbnail_key ?? null,
-        mediaType: r.media_type ?? 'audio',
-        creatorUserId: r.creator_user_id ?? null,
-        uploadedByUser: Boolean(
-          currentUserIdRef.current &&
-            r.creator_user_id &&
-            r.creator_user_id === currentUserIdRef.current
-        ),
-        earningsWon: Number(r.earnings_won ?? 0),
-        adImpressions: Number(r.ad_impressions ?? 0),
-      };
-      });
-
-      setTracks((prev) => {
-        const existingIds = new Set(prev.map((t) => t.id));
-        const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
-        return [...newFromDb, ...prev];
-      });
-    });
-  }, []);
+    loadCatalogTracks();
+  }, [loadCatalogTracks, syncMyTracksFromServer]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -471,6 +624,7 @@ export function App() {
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
+    userSelectedTrackRef.current = true;
     const reqId = ++playRequestIdRef.current;
     if (newQueue && newQueue.length > 0) {
       setQueue(newQueue);
@@ -526,6 +680,14 @@ export function App() {
       setIsPlaying(false);
       audioEngine.pause();
     } else {
+      if (
+        !currentTrack.audioUrl &&
+        !currentTrack.videoUrl &&
+        (currentTrack.audioKey || currentTrack.videoKey)
+      ) {
+        playTrack(currentTrack);
+        return;
+      }
       setIsPlaying(true);
       audioEngine.resume(currentTrack);
     }
@@ -818,6 +980,7 @@ export function App() {
         id: String(created.id),
         creatorUserId: user.id,
         uploadedByUser: true,
+        moderationStatus: 'pending',
         thumbnailUrl:
           typeof created.thumbnail_url === 'string'
             ? created.thumbnail_url
@@ -825,7 +988,7 @@ export function App() {
       };
       setTracks((prev) => [syncedTrack, ...prev]);
       playTrack(syncedTrack, [syncedTrack, ...tracks]);
-      showToast(`"${syncedTrack.title}" 업로드 완료! 수익 배분 대상에 등록되었습니다.`);
+      showToast(`"${syncedTrack.title}" 비공개 등록 완료! 관리자 검수 승인 후 공개됩니다.`);
       return;
     }
 
@@ -872,10 +1035,13 @@ export function App() {
   };
 
   const handleCopyPrompt = (prompt: string) => {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(prompt);
-    }
-    showToast('AI 프롬프트가 클립보드에 복사되었습니다!');
+    void copyTextToClipboard(prompt).then((ok) => {
+      showToast(
+        ok
+          ? 'AI 프롬프트가 클립보드에 복사되었습니다!'
+          : '클립보드 복사에 실패했습니다. 직접 선택해 복사해 주세요.'
+      );
+    });
   };
 
   const handleRedeemPoints = async () => {
@@ -972,17 +1138,24 @@ export function App() {
 
   const handleShareTrack = (track: Track) => {
     const shareUrl = `https://musicfox.live/?track=${encodeURIComponent(track.id)}`;
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(shareUrl);
-    }
-    showToast(`공유 링크가 복사되었습니다: ${shareUrl}`);
+    void copyTextToClipboard(shareUrl).then((ok) => {
+      showToast(
+        ok
+          ? `공유 링크가 복사되었습니다: ${shareUrl}`
+          : `공유 링크 복사에 실패했습니다: ${shareUrl}`
+      );
+    });
   };
 
   const handleReportTrack = (track: Track) => {
+    setReportTargetTrack(track);
+  };
+
+  const handleSubmitReport = (track: Track, reason: string) => {
     void apiReportContent({
       targetType: 'track',
       targetId: track.id,
-      reason: 'User reported content from MusicFox player',
+      reason,
     });
     showToast(`"${track.title}" 신고가 접수되었습니다. 운영팀이 검토 후 조치합니다.`);
   };
@@ -1016,8 +1189,8 @@ export function App() {
   };
 
   const visibleTracks = useMemo(
-    () => tracks.filter((t) => !blockedArtists.has(t.artist)),
-    [tracks, blockedArtists]
+    () => publicTracks.filter((t) => !blockedArtists.has(t.artist)),
+    [publicTracks, blockedArtists]
   );
 
   const recommendedTracks = useMemo(() => {
@@ -1041,17 +1214,46 @@ export function App() {
     [tracks, recentlyPlayedIds]
   );
 
+  const pushNavHistory = (next: {
+    activeTab: NavTab;
+    activeDetail: DetailView | null;
+    submittedSearch: string;
+    legalPage: 'privacy' | 'terms' | null;
+  }) => {
+    if (isPoppingHistoryRef.current) {
+      isPoppingHistoryRef.current = false;
+      return;
+    }
+    const url = next.legalPage ? `/${next.legalPage}` : `/${window.location.search}`;
+    window.history.pushState(next, '', url);
+  };
+
   const handleSelectTab = (tab: NavTab) => {
+    setLegalPage(null);
+    setAdminPage(false);
     setActiveTab(tab);
     setActiveDetail(null);
     setSubmittedSearch('');
     setIsExpanded(false);
+    pushNavHistory({
+      activeTab: tab,
+      activeDetail: null,
+      submittedSearch: '',
+      legalPage: null,
+    });
   };
 
   const handleOpenDetail = (detail: DetailView) => {
+    setLegalPage(null);
     setActiveDetail(detail);
     setSubmittedSearch('');
     setIsExpanded(false);
+    pushNavHistory({
+      activeTab,
+      activeDetail: detail,
+      submittedSearch: '',
+      legalPage: null,
+    });
   };
 
   return (
@@ -1061,13 +1263,21 @@ export function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSearchSubmit={(q) => {
-          setSubmittedSearch(q.trim());
+          const trimmed = q.trim();
+          setLegalPage(null);
+          setSubmittedSearch(trimmed);
           setActiveDetail(null);
           setIsExpanded(false);
+          pushNavHistory({
+            activeTab,
+            activeDetail: null,
+            submittedSearch: trimmed,
+            legalPage: null,
+          });
         }}
         onLogoClick={() => handleSelectTab('home')}
-        tracks={tracks}
-        onPlayTrack={(track) => playTrack(track, tracks)}
+        tracks={publicTracks}
+        onPlayTrack={(track) => playTrack(track, publicTracks)}
         onNotify={showToast}
         user={user}
         onOpenUpload={() => setUploadModalOpen(true)}
@@ -1079,6 +1289,11 @@ export function App() {
           }
         }}
         onOpenStudio={() => handleSelectTab('studio')}
+        onOpenModeration={() => {
+          setLegalPage(null);
+          setAdminPage(true);
+          window.history.pushState({}, '', '/admin');
+        }}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
@@ -1094,13 +1309,38 @@ export function App() {
           onPlayPlaylist={handlePlayPlaylist}
           onOpenUpload={() => setUploadModalOpen(true)}
           onOpenLegal={(kind) => {
+            setAdminPage(false);
             setLegalPage(kind);
             window.history.pushState({}, '', `/${kind}`);
+          }}
+          canModerate={user.role === 'moderator' || user.role === 'admin'}
+          onOpenModeration={() => {
+            setLegalPage(null);
+            setAdminPage(true);
+            window.history.pushState({}, '', '/admin');
           }}
         />
 
         <main className="flex-1 overflow-y-auto bg-[#030303]">
-          {legalPage ? (
+          {!isOnline && (
+            <div
+              role="status"
+              className="bg-[#ff9800]/15 border-b border-[#ff9800]/30 text-[#ffcc80] px-4 py-2 text-xs sm:text-sm flex items-center justify-center gap-2"
+            >
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>오프라인 상태입니다. 네트워크 연결을 확인해주세요.</span>
+            </div>
+          )}
+          {adminPage ? (
+            <AdminModerationView
+              userRole={user.role}
+              onBack={() => {
+                setAdminPage(false);
+                window.history.pushState({}, '', '/');
+              }}
+              onNotify={showToast}
+            />
+          ) : legalPage ? (
             <LegalView
               kind={legalPage}
               onBack={() => {
@@ -1111,7 +1351,7 @@ export function App() {
           ) : submittedSearch ? (
             <SearchView
               query={submittedSearch}
-              tracks={tracks}
+              tracks={publicTracks}
               albums={dynamicAlbums}
               artists={dynamicArtists}
               playlists={playlists}
@@ -1129,7 +1369,7 @@ export function App() {
           ) : activeDetail ? (
             <DetailViewPage
               detail={activeDetail}
-              tracks={tracks}
+              tracks={publicTracks}
               albums={dynamicAlbums}
               artists={dynamicArtists}
               playlists={playlists}
@@ -1187,7 +1427,7 @@ export function App() {
           ) : activeTab === 'explore' ? (
             <ExploreView
               albums={dynamicAlbums}
-              tracks={tracks}
+              tracks={publicTracks}
               onPlayTrack={playTrack}
               onPlayAlbum={handlePlayAlbum}
               onOpenDetail={handleOpenDetail}
@@ -1198,7 +1438,7 @@ export function App() {
             />
           ) : activeTab === 'samples' ? (
             <SamplesView
-              tracks={tracks}
+              tracks={publicTracks}
               currentTrackId={currentTrack.id}
               isPlaying={isPlaying}
               likedIds={likedIds}
@@ -1241,7 +1481,7 @@ export function App() {
         isPlaying={isPlaying}
         currentTime={currentTime}
         queue={queue}
-        allTracks={tracks}
+        allTracks={publicTracks}
         autoplay={autoplay}
         onToggleAutoplay={() => setAutoplay((a) => !a)}
         onSelectTrack={(track) => playTrack(track)}
@@ -1292,6 +1532,36 @@ export function App() {
         onAddToPlaylist={(t) => setPlaylistTargetTrack(t)}
       />
 
+      {/* Mobile Bottom Tab Bar (홈 · 샘플 · 둘러보기 · 보관함) */}
+      <nav
+        aria-label="모바일 내비게이션"
+        className="md:hidden bg-[#0a0a0a] border-t border-white/[0.08] flex items-center justify-around pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shrink-0 z-40"
+      >
+        {(
+          [
+            { id: 'home', label: '홈', icon: Home },
+            { id: 'samples', label: '샘플', icon: PlaySquare },
+            { id: 'explore', label: '둘러보기', icon: Compass },
+            { id: 'library', label: '보관함', icon: Library },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => {
+          const isActive = activeTab === id && !activeDetail && !submittedSearch;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => handleSelectTab(id)}
+              className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 text-[11px] transition-colors cursor-pointer ${
+                isActive ? 'text-white font-semibold' : 'text-[#aaaaaa]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       <CreatePlaylistModal
         isOpen={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
@@ -1322,6 +1592,10 @@ export function App() {
               : '프로필 이미지가 초기화되었습니다.'
           );
         }}
+        onEmailVerified={() => {
+          setUser((prev) => ({ ...prev, emailVerified: true }));
+          showToast('이메일 인증이 완료되었습니다!');
+        }}
         onDeleteAccount={handleDeleteAccount}
       />
 
@@ -1339,6 +1613,8 @@ export function App() {
             foxPoints: apiUser.fox_points,
             adViewsCount: apiUser.ad_views_count,
             creatorEarningsWon: apiUser.creator_earnings_won,
+            emailVerified: Boolean(apiUser.email_verified),
+            role: apiUser.role ?? 'user',
             createdAt: apiUser.created_at,
             trialEndsAt: apiUser.trial_ends_at ?? null,
           });
@@ -1350,6 +1626,7 @@ export function App() {
             )
           );
           syncLibraryFromServer(apiUser.display_name);
+          syncMyTracksFromServer();
           showToast(`${apiUser.display_name}님, 환영합니다!`);
         }}
         onOfflineDemoLogin={(name) => {
@@ -1364,6 +1641,12 @@ export function App() {
         onClose={() => setPlaylistTargetTrack(null)}
         onAddTrack={handleAddTrackToPlaylist}
         onOpenCreatePlaylist={() => setCreateModalOpen(true)}
+      />
+
+      <ReportModal
+        track={reportTargetTrack}
+        onClose={() => setReportTargetTrack(null)}
+        onSubmit={handleSubmitReport}
       />
 
       {toast && (

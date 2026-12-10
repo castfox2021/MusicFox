@@ -3,10 +3,33 @@ import { getAuthToken } from './api';
 const API_BASE =
   import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
 
+const PRESIGN_TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 120_000;
+
 export interface UploadedMediaResult {
   key: string | null;
   previewUrl: string;
   mode: 'r2' | 'local' | 'browser-blob';
+}
+
+function defaultContentType(mediaKind: 'audio' | 'video' | 'thumbnail'): string {
+  if (mediaKind === 'video') return 'video/mp4';
+  if (mediaKind === 'thumbnail') return 'image/jpeg';
+  return 'audio/mpeg';
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
 }
 
 export async function uploadMediaFile(
@@ -24,22 +47,21 @@ export async function uploadMediaFile(
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const defaultType =
-      mediaKind === 'video'
-        ? 'video/mp4'
-        : mediaKind === 'thumbnail'
-          ? 'image/jpeg'
-          : 'audio/mpeg';
+    const contentType = file.type || defaultContentType(mediaKind);
 
-    const presignRes = await fetch(`${API_BASE}/media/upload-url`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        fileName: file.name,
-        contentType: file.type || defaultType,
-        mediaKind,
-      }),
-    });
+    const presignRes = await fetchWithTimeout(
+      `${API_BASE}/media/upload-url`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          fileName: file.name,
+          contentType,
+          mediaKind,
+        }),
+      },
+      PRESIGN_TIMEOUT_MS
+    );
 
     if (!presignRes.ok) {
       return { key: null, previewUrl: blobUrl, mode: 'browser-blob' };
@@ -51,13 +73,17 @@ export async function uploadMediaFile(
       mode: 'r2' | 'local';
     };
 
-    const putRes = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': file.type || (mediaKind === 'video' ? 'video/mp4' : 'audio/mpeg'),
+    const putRes = await fetchWithTimeout(
+      uploadUrl,
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': contentType,
+        },
+        body: file,
       },
-      body: file,
-    });
+      UPLOAD_TIMEOUT_MS
+    );
 
     if (!putRes.ok) {
       return { key: null, previewUrl: blobUrl, mode: 'browser-blob' };

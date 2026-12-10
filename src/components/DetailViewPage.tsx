@@ -62,6 +62,8 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
   let itemTracks: Track[] = [];
   let editablePlaylistId: string | null = null;
 
+  let notFoundLabel: string | null = null;
+
   if (detail.kind === 'liked') {
     title = '좋아요 표시한 음악';
     subtitle = '자동 재생목록';
@@ -71,39 +73,66 @@ export const DetailViewPage: React.FC<DetailViewPageProps> = ({
     itemTracks = tracks.filter((t) => likedIds.has(t.id));
   } else if (detail.kind === 'album') {
     const album = albums.find((a) => a.id === detail.id);
-    if (!album) return null;
-    title = album.title;
-    subtitle = `${album.type} • ${album.artist} • ${album.year}`;
-    accentColor = album.accentColor;
-    secondaryColor = album.secondaryColor;
-    pattern = album.artPattern;
-    itemTracks = tracks.filter((t) => album.trackIds.includes(t.id));
+    if (!album) {
+      notFoundLabel = '앨범 정보를 찾을 수 없습니다.';
+    } else {
+      title = album.title;
+      subtitle = `${album.type} • ${album.artist} • ${album.year}`;
+      accentColor = album.accentColor;
+      secondaryColor = album.secondaryColor;
+      pattern = album.artPattern;
+      itemTracks = tracks.filter((t) => album.trackIds.includes(t.id));
+    }
   } else if (detail.kind === 'playlist') {
     const pl = playlists.find((p) => p.id === detail.id);
-    if (!pl) return null;
-    title = pl.title;
-    subtitle = `재생목록 • ${pl.creator}`;
-    description = pl.description;
-    accentColor = pl.accentColor;
-    secondaryColor = pl.secondaryColor;
-    pattern = 'waves';
-    itemTracks = pl.trackIds
-      .map((id) => tracks.find((t) => t.id === id))
-      .filter((t): t is Track => Boolean(t));
-    if (pl.isUserCreated) {
-      editablePlaylistId = pl.id;
+    if (!pl) {
+      notFoundLabel = '재생목록을 찾을 수 없습니다.';
+    } else {
+      title = pl.title;
+      subtitle = `재생목록 • ${pl.creator}`;
+      description = pl.description;
+      accentColor = pl.accentColor;
+      secondaryColor = pl.secondaryColor;
+      pattern = 'waves';
+      itemTracks = pl.trackIds
+        .map((id) => tracks.find((t) => t.id === id))
+        .filter((t): t is Track => Boolean(t));
+      if (pl.isUserCreated) {
+        editablePlaylistId = pl.id;
+      }
     }
   } else if (detail.kind === 'artist') {
     const artist = artists.find((a) => a.id === detail.id);
-    if (!artist) return null;
-    isArtist = true;
-    title = artist.name;
-    subtitle = `${artist.genre} • ${artist.subscribers}`;
-    description = artist.bio;
-    accentColor = artist.accentColor;
-    secondaryColor = artist.secondaryColor;
-    pattern = 'minimal';
-    itemTracks = tracks.filter((t) => t.artistId === artist.id);
+    if (!artist) {
+      notFoundLabel = '아티스트 정보를 찾을 수 없습니다.';
+    } else {
+      isArtist = true;
+      title = artist.name;
+      subtitle = `${artist.genre} • ${artist.subscribers}`;
+      description = artist.bio;
+      accentColor = artist.accentColor;
+      secondaryColor = artist.secondaryColor;
+      pattern = 'minimal';
+      itemTracks = tracks.filter((t) => t.artistId === artist.id);
+    }
+  }
+
+  if (notFoundLabel) {
+    return (
+      <div className="px-6 md:px-10 py-10 max-w-xl">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 text-sm text-[#aaaaaa] hover:text-white mb-6 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>뒤로 가기</span>
+        </button>
+        <div className="rounded-2xl border border-white/10 bg-[#141414] p-6 text-sm text-[#aaaaaa]">
+          {notFoundLabel}
+        </div>
+      </div>
+    );
   }
 
   return (

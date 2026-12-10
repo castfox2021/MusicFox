@@ -16,6 +16,7 @@ class MusicFoxAudioEngine {
   private muted = false;
   private noiseBuffer: AudioBuffer | null = null;
   private htmlAudio: HTMLAudioElement | null = null;
+  private htmlAudioAbort: AbortController | null = null;
   private onTimeUpdateCb?: (sec: number) => void;
   private onDurationChangeCb?: (sec: number) => void;
   private onEndedCb?: () => void;
@@ -52,21 +53,30 @@ class MusicFoxAudioEngine {
   }
 
   private ensureContext() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 128;
-      this.analyser.smoothingTimeConstant = 0.8;
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = 128;
+        this.analyser.smoothingTimeConstant = 0.8;
 
-      this.masterGain.connect(this.analyser);
-      this.analyser.connect(this.ctx.destination);
-      this.applyVolume();
-      this.createNoiseBuffer();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+        this.masterGain.connect(this.analyser);
+        this.analyser.connect(this.ctx.destination);
+        this.applyVolume();
+        this.createNoiseBuffer();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {
+          // ignore autoplay resume restriction until user gesture
+        });
+      }
+    } catch {
+      // ignore AudioContext initialization failures in restricted environments
     }
   }
 
@@ -111,37 +121,63 @@ class MusicFoxAudioEngine {
     const mediaSrc = track.audioUrl || track.videoUrl;
     if (mediaSrc) {
       const audio = new Audio(mediaSrc);
+      const listenerController = new AbortController();
+      const { signal } = listenerController;
+      audio.preload = 'auto';
       audio.volume = this.muted ? 0 : this.volume;
-      audio.addEventListener('timeupdate', () => {
-        if (this.htmlAudio === audio) {
-          this.onTimeUpdateCb?.(Math.floor(audio.currentTime));
-        }
-      });
-      audio.addEventListener('durationchange', () => {
-        if (
-          this.htmlAudio === audio &&
-          Number.isFinite(audio.duration) &&
-          audio.duration > 0
-        ) {
-          this.onDurationChangeCb?.(Math.round(audio.duration));
-        }
-      });
-      audio.addEventListener('ended', () => {
-        if (this.htmlAudio === audio) {
-          this.isPlaying = false;
-          this.onEndedCb?.();
-        }
-      });
-      audio.addEventListener('error', () => {
-        if (this.htmlAudio === audio) {
-          this.isPlaying = false;
-          this.onErrorCb?.();
-        }
-      });
+
+      audio.addEventListener(
+        'timeupdate',
+        () => {
+          if (this.htmlAudio === audio) {
+            this.onTimeUpdateCb?.(Math.floor(audio.currentTime));
+          }
+        },
+        { signal }
+      );
+      audio.addEventListener(
+        'durationchange',
+        () => {
+          if (
+            this.htmlAudio === audio &&
+            Number.isFinite(audio.duration) &&
+            audio.duration > 0
+          ) {
+            this.onDurationChangeCb?.(Math.round(audio.duration));
+          }
+        },
+        { signal }
+      );
+      audio.addEventListener(
+        'ended',
+        () => {
+          if (this.htmlAudio === audio) {
+            this.isPlaying = false;
+            this.onEndedCb?.();
+          }
+        },
+        { signal }
+      );
+      audio.addEventListener(
+        'error',
+        () => {
+          if (this.htmlAudio === audio) {
+            this.isPlaying = false;
+            this.onErrorCb?.();
+          }
+        },
+        { signal }
+      );
+
       this.htmlAudio = audio;
-      void audio.play().catch(() => {
-        if (this.htmlAudio === audio) {
-          this.isPlaying = false;
+      this.htmlAudioAbort = listenerController;
+
+      void audio.play().catch((err: unknown) => {
+        if (this.htmlAudio !== audio) return;
+        const errName = err instanceof DOMException ? err.name : '';
+        if (errName === 'AbortError') return;
+        this.isPlaying = false;
+        if (errName !== 'NotAllowedError') {
           this.onErrorCb?.();
         }
       });
@@ -165,7 +201,14 @@ class MusicFoxAudioEngine {
     if (!this.isPlaying) {
       if ((track.audioUrl || track.videoUrl) && this.htmlAudio) {
         this.isPlaying = true;
-        void this.htmlAudio.play();
+        void this.htmlAudio.play().catch((err: unknown) => {
+          const errName = err instanceof DOMException ? err.name : '';
+          if (errName === 'AbortError') return;
+          this.isPlaying = false;
+          if (errName !== 'NotAllowedError') {
+            this.onErrorCb?.();
+          }
+        });
       } else {
         this.start(track, this.currentStep);
       }
@@ -181,8 +224,14 @@ class MusicFoxAudioEngine {
   }
 
   private stopHtmlAudio() {
+    if (this.htmlAudioAbort) {
+      this.htmlAudioAbort.abort();
+      this.htmlAudioAbort = null;
+    }
     if (this.htmlAudio) {
       this.htmlAudio.pause();
+      this.htmlAudio.removeAttribute('src');
+      this.htmlAudio.load();
       this.htmlAudio = null;
     }
   }

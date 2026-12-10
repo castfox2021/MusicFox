@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Menu, Search, X, Cast, Upload, Crown, Coins } from 'lucide-react';
+import { Menu, Search, X, Cast, Upload, Crown, Coins, ShieldCheck } from 'lucide-react';
 import type { Track, UserAccount } from '../types/music';
 import { Artwork } from './Artwork';
 import { audioEngine } from '../audio/audioEngine';
@@ -17,6 +17,7 @@ interface HeaderProps {
   onOpenUpload: () => void;
   onOpenMembership: () => void;
   onOpenStudio: () => void;
+  onOpenModeration?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -32,6 +33,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenUpload,
   onOpenMembership,
   onOpenStudio,
+  onOpenModeration,
 }) => {
   const [focused, setFocused] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -59,13 +61,13 @@ export const Header: React.FC<HeaderProps> = ({
     : [];
 
   return (
-    <header className="h-16 px-4 flex items-center justify-between bg-[#030303]/95 backdrop-blur-md border-b border-white/[0.08] z-40 shrink-0">
+    <header className="h-14 sm:h-16 px-3 sm:px-4 flex items-center justify-between gap-2 bg-[#030303]/95 backdrop-blur-md border-b border-white/[0.08] z-40 shrink-0">
       {/* Left: Hamburger + MusicFox Logo */}
-      <div className="flex items-center gap-4 min-w-[180px]">
+      <div className="flex items-center gap-2 sm:gap-4 min-w-0 shrink-0">
         <button
           type="button"
           onClick={onToggleSidebar}
-          className="p-2 rounded-full hover:bg-white/10 text-white transition-colors cursor-pointer"
+          className="hidden md:inline-flex p-2 rounded-full hover:bg-white/10 text-white transition-colors cursor-pointer"
           aria-label="메뉴 토글"
         >
           <Menu className="w-5 h-5" />
@@ -107,11 +109,18 @@ export const Header: React.FC<HeaderProps> = ({
             type="text"
             value={searchQuery}
             onFocus={() => setFocused(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setFocused(false);
+                e.currentTarget.blur();
+              }
+            }}
             onChange={(e) => {
               onSearchChange(e.target.value);
               setFocused(true);
             }}
             placeholder="노래, AI 프롬프트, 아티스트 검색"
+            aria-label="노래, AI 프롬프트, 아티스트 검색"
             className="w-full bg-transparent text-sm text-white placeholder-[#aaaaaa] focus:outline-none"
           />
           {searchQuery && (
@@ -198,6 +207,18 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Coins className="w-3.5 h-3.5" />
             <span>{user.foxPoints.toLocaleString()} FP</span>
+          </button>
+        )}
+
+        {(user.role === 'moderator' || user.role === 'admin') && onOpenModeration && (
+          <button
+            type="button"
+            onClick={onOpenModeration}
+            className="md:hidden p-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition-colors cursor-pointer"
+            title="검수 콘솔"
+            aria-label="검수 콘솔"
+          >
+            <ShieldCheck className="w-4 h-4" />
           </button>
         )}
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Upload, Sparkles, Music, Video, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import type { MoodFilter, Track } from '../types/music';
 import { ALBUMS, ARTISTS, MOOD_FILTERS } from '../data/catalog';
@@ -138,12 +138,40 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const [extractingThumb, setExtractingThumb] = useState(false);
   const [detectedDurationSec, setDetectedDurationSec] = useState<number | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !uploading) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, uploading, onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (thumbnailPreview?.startsWith('blob:')) {
+        URL.revokeObjectURL(thumbnailPreview);
+      }
+    };
+  }, [thumbnailPreview]);
 
   if (!isOpen) return null;
+
+  const MAX_AUDIO_BYTES = 100 * 1024 * 1024;
+  const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+  const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_AUDIO_BYTES) {
+      setFileError('오디오 파일은 최대 100MB까지 업로드할 수 있습니다.');
+      e.target.value = '';
+      return;
+    }
+    setFileError(null);
     setFileName(file.name);
     setAudioFile(file);
     if (!title) {
@@ -171,6 +199,12 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const handleVideoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_VIDEO_BYTES) {
+      setFileError('비디오 파일은 최대 250MB까지 업로드할 수 있습니다.');
+      e.target.value = '';
+      return;
+    }
+    setFileError(null);
     setVideoFileName(file.name);
     setVideoFile(file);
     if (!title) {
@@ -189,6 +223,17 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   const handleThumbnailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFileError('썸네일은 이미지 파일(PNG, JPG, WebP)만 업로드할 수 있습니다.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_THUMBNAIL_BYTES) {
+      setFileError('썸네일 이미지는 최대 5MB까지 업로드할 수 있습니다.');
+      e.target.value = '';
+      return;
+    }
+    setFileError(null);
     setThumbnailFile(file);
     setThumbnailPreview(URL.createObjectURL(file));
     setIsCustomThumbnail(true);
@@ -300,7 +345,12 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="음악 & 뮤직비디오 올리기"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-lg bg-[#181818] rounded-2xl border border-white/15 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2">
@@ -317,6 +367,11 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
+          {fileError && (
+            <div className="rounded-lg bg-[#ff0000]/15 border border-[#ff4e45]/40 px-3 py-2 text-xs text-[#ff8a80]">
+              {fileError}
+            </div>
+          )}
           {/* Track Type Toggle */}
           <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white/[0.06] border border-white/10">
             <button

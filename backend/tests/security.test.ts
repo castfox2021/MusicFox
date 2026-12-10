@@ -21,6 +21,11 @@ import {
   verifyLocalStreamSignature,
   verifyLocalUploadSignature,
 } from '../src/storage.js';
+import {
+  generateOneTimeCode,
+  hashOneTimeToken,
+  timingSafeEqualHex,
+} from '../src/authTokens.js';
 
 describe('Security & Storage Invariants', () => {
   it('verifyWebhookHmac rejects missing secret or signature', () => {
@@ -201,5 +206,20 @@ describe('Security & Storage Invariants', () => {
       verifyAdSessionTokenDetails(tooFast, { userId: 'usr-1', minElapsedMs: 4000 }).valid,
       false
     );
+  });
+
+  it('auth action tokens bind code to email and purpose using timing-safe comparison', () => {
+    const code = generateOneTimeCode();
+    assert.match(code, /^\d{6}$/);
+
+    const h1 = hashOneTimeToken('User@MusicFox.live', 'reset_password', code);
+    const h2 = hashOneTimeToken('user@musicfox.live', 'reset_password', code);
+    const hWrongPurpose = hashOneTimeToken('user@musicfox.live', 'verify_email', code);
+    const hWrongEmail = hashOneTimeToken('other@musicfox.live', 'reset_password', code);
+
+    assert.equal(timingSafeEqualHex(h1, h2), true);
+    assert.equal(timingSafeEqualHex(h1, hWrongPurpose), false);
+    assert.equal(timingSafeEqualHex(h1, hWrongEmail), false);
+    assert.equal(timingSafeEqualHex(h1, 'short'), false);
   });
 });

@@ -2,42 +2,128 @@ const API_BASE =
   import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000/api';
 
 const TOKEN_KEY = 'musicfox_jwt';
+const DEFAULT_TIMEOUT_MS = 12_000;
+const UPLOAD_TIMEOUT_MS = 30_000;
+
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized() {
+  setAuthToken(null);
+  unauthorizedListeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
 
 export function getAuthToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function setAuthToken(token: string | null) {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted environments
   }
+}
+
+function mergeAbortSignals(
+  externalSignal: AbortSignal | null | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      globalThis.clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    },
+  };
 }
 
 async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit & { timeoutMs?: number } = {}
 ): Promise<T | null> {
-  const token = getAuthToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string> | undefined),
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...fetchOptions } = options;
+  const method = (fetchOptions.method ?? 'GET').toUpperCase();
+  const isIdempotentGet = method === 'GET';
+  const maxAttempts = isIdempotentGet ? 2 : 1;
 
-  try {
-    const res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers,
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const token = getAuthToken();
+    const isBinaryBody =
+      fetchOptions.body instanceof Blob || fetchOptions.body instanceof FormData;
+    const headers: Record<string, string> = {
+      ...(!isBinaryBody ? { 'Content-Type': 'application/json' } : {}),
+      ...(fetchOptions.headers as Record<string, string> | undefined),
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const { signal, cleanup } = mergeAbortSignals(externalSignal, timeoutMs);
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...fetchOptions,
+        headers,
+        signal,
+      });
+
+      if (res.status === 401 && token) {
+        notifyUnauthorized();
+        return null;
+      }
+
+      if (!res.ok) {
+        if (isIdempotentGet && res.status >= 500 && attempt < maxAttempts) {
+          await new Promise((r) => globalThis.setTimeout(r, 400));
+          continue;
+        }
+        return null;
+      }
+
+      if (res.status === 204) return null;
+      return (await res.json()) as T;
+    } catch {
+      if (externalSignal?.aborted || attempt >= maxAttempts) {
+        return null;
+      }
+      await new Promise((r) => globalThis.setTimeout(r, 400));
+    } finally {
+      cleanup();
+    }
   }
+  return null;
 }
 
 export interface ApiUser {
@@ -49,6 +135,8 @@ export interface ApiUser {
   fox_points: number;
   ad_views_count: number;
   creator_earnings_won: number;
+  email_verified?: boolean;
+  role?: 'user' | 'moderator' | 'admin';
   created_at?: string;
   trial_ends_at?: string | null;
 }
@@ -62,29 +150,124 @@ export interface ApiAdConfig {
   interstitial_ad_fp: number;
 }
 
+export type AuthAttemptResult =
+  | { ok: true; token: string; user: ApiUser }
+  | { ok: false; status: number; networkError: boolean; error: string };
+
+async function apiAuthPost(
+  path: string,
+  body: Record<string, unknown>
+): Promise<AuthAttemptResult> {
+  const { signal, cleanup } = mergeAbortSignals(undefined, DEFAULT_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const errBody = (await res.json()) as { error?: string };
+        if (errBody?.error) message = errBody.error;
+      } catch {
+        // ignore invalid json error body
+      }
+      return {
+        ok: false,
+        status: res.status,
+        networkError: res.status >= 500,
+        error: message,
+      };
+    }
+    const data = (await res.json()) as { token: string; user: ApiUser };
+    if (data?.token) setAuthToken(data.token);
+    return { ok: true, token: data.token, user: data.user };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      networkError: true,
+      error: 'Network error',
+    };
+  } finally {
+    cleanup();
+  }
+}
+
+export async function apiRegisterDetailed(params: {
+  email: string;
+  password: string;
+  display_name: string;
+}): Promise<AuthAttemptResult> {
+  return apiAuthPost('/auth/register', params);
+}
+
+export async function apiLoginDetailed(params: {
+  email: string;
+  password: string;
+}): Promise<AuthAttemptResult> {
+  return apiAuthPost('/auth/login', params);
+}
+
 export async function apiRegister(params: {
   email: string;
   password: string;
   display_name: string;
 }): Promise<{ token: string; user: ApiUser } | null> {
-  const data = await apiFetch<{ token: string; user: ApiUser }>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
-  if (data?.token) setAuthToken(data.token);
-  return data;
+  const res = await apiRegisterDetailed(params);
+  return res.ok ? { token: res.token, user: res.user } : null;
 }
 
 export async function apiLogin(params: {
   email: string;
   password: string;
 }): Promise<{ token: string; user: ApiUser } | null> {
-  const data = await apiFetch<{ token: string; user: ApiUser }>('/auth/login', {
+  const res = await apiLoginDetailed(params);
+  return res.ok ? { token: res.token, user: res.user } : null;
+}
+
+export async function apiForgotPassword(email: string): Promise<{
+  ok: boolean;
+  delivered?: boolean;
+  dev_code?: string;
+} | null> {
+  return apiFetch('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function apiResetPassword(params: {
+  email: string;
+  code: string;
+  new_password: string;
+}): Promise<{ ok: boolean } | null> {
+  return apiFetch('/auth/reset-password', {
     method: 'POST',
     body: JSON.stringify(params),
   });
-  if (data?.token) setAuthToken(data.token);
-  return data;
+}
+
+export async function apiRequestEmailVerification(): Promise<{
+  ok: boolean;
+  already_verified?: boolean;
+  delivered?: boolean;
+  dev_code?: string;
+} | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch('/auth/request-email-verification', { method: 'POST' });
+}
+
+export async function apiVerifyEmail(
+  code: string
+): Promise<{ ok: boolean; user?: ApiUser } | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch('/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
 }
 
 export async function apiGoogleLogin(
@@ -116,22 +299,15 @@ export async function apiFetchMe(): Promise<ApiUser | null> {
 }
 
 export async function apiUploadAvatar(file: File): Promise<ApiUser | null> {
-  const token = getAuthToken();
-  if (!token) return null;
-  try {
-    const res = await fetch(`${API_BASE}/me/avatar`, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': file.type || 'image/jpeg',
-      },
-      body: file,
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as ApiUser;
-  } catch {
-    return null;
-  }
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiUser>('/me/avatar', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': file.type || 'image/jpeg',
+    },
+    body: file,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  });
 }
 
 export async function apiDeleteAvatar(): Promise<ApiUser | null> {
@@ -207,13 +383,18 @@ export async function apiCreateTrack(params: {
   });
 }
 
-export async function apiGetPlaybackUrls(trackId: string): Promise<{
+export async function apiGetPlaybackUrls(
+  trackId: string,
+  adminKey?: string
+): Promise<{
   audioUrl: string | null;
   videoUrl: string | null;
   expiresInSec: number;
   storage: string;
 } | null> {
-  return apiFetch(`/media/play-url/${encodeURIComponent(trackId)}`);
+  return apiFetch(`/media/play-url/${encodeURIComponent(trackId)}`, {
+    headers: adminKey ? { 'x-admin-key': adminKey } : undefined,
+  });
 }
 
 export interface ApiTrackRow {
@@ -240,10 +421,17 @@ export interface ApiTrackRow {
   plays_count?: number;
   ad_impressions?: number;
   earnings_won?: number;
+  moderation_status?: 'pending' | 'approved' | 'rejected';
+  moderation_note?: string | null;
 }
 
 export async function apiFetchTracks(): Promise<ApiTrackRow[] | null> {
   return apiFetch<ApiTrackRow[]>('/tracks');
+}
+
+export async function apiFetchMyTracks(): Promise<ApiTrackRow[] | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<ApiTrackRow[]>('/me/tracks');
 }
 
 export interface ApiComment {
@@ -503,4 +691,144 @@ export async function apiFetchRecommendations(): Promise<{
   return apiFetch<{ preferredGenres: string[]; tracks: ApiTrackRow[] }>(
     '/recommendations'
   );
+}
+
+export type AdminApiResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; error: string };
+
+async function adminFetch<T>(
+  adminKey: string,
+  path: string,
+  options: RequestInit = {}
+): Promise<AdminApiResult<T>> {
+  const { signal, cleanup } = mergeAbortSignals(options.signal, DEFAULT_TIMEOUT_MS);
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (adminKey) {
+    headers['x-admin-key'] = adminKey;
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      signal,
+    });
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const errBody = (await res.json()) as { error?: string };
+        if (errBody?.error) message = errBody.error;
+      } catch {
+        // ignore non-json error body
+      }
+      return { ok: false, status: res.status, error: message };
+    }
+    const data = (await res.json()) as T;
+    return { ok: true, data };
+  } catch {
+    return { ok: false, status: 0, error: '네트워크 오류가 발생했습니다.' };
+  } finally {
+    cleanup();
+  }
+}
+
+export interface ApiAdminTrack extends ApiTrackRow {
+  creator_email?: string | null;
+  creator_display_name?: string | null;
+  created_at?: string;
+}
+
+export interface ApiAdminReport {
+  id: string;
+  reporter_user_id?: string | null;
+  reporter_email?: string | null;
+  target_type: 'track' | 'comment';
+  target_id: string;
+  reason: string;
+  status: 'open' | 'reviewed' | 'dismissed';
+  resolution_note?: string;
+  created_at: string;
+}
+
+export interface ApiAdminPayout extends ApiPayoutRequest {
+  email?: string;
+  display_name?: string;
+}
+
+export async function apiAdminFetchTracks(
+  adminKey: string,
+  status: 'pending' | 'approved' | 'rejected' | 'all' = 'pending'
+): Promise<AdminApiResult<ApiAdminTrack[]>> {
+  return adminFetch<ApiAdminTrack[]>(
+    adminKey,
+    `/admin/tracks?status=${encodeURIComponent(status)}`
+  );
+}
+
+export async function apiAdminModerateTrack(
+  adminKey: string,
+  trackId: string,
+  status: 'approved' | 'rejected' | 'pending',
+  note?: string
+): Promise<AdminApiResult<{ ok: boolean; track: ApiAdminTrack }>> {
+  return adminFetch(adminKey, `/admin/tracks/${encodeURIComponent(trackId)}/moderation`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, note }),
+  });
+}
+
+export async function apiAdminFetchReports(
+  adminKey: string,
+  status: 'open' | 'reviewed' | 'dismissed' | 'all' = 'open'
+): Promise<AdminApiResult<ApiAdminReport[]>> {
+  return adminFetch<ApiAdminReport[]>(
+    adminKey,
+    `/admin/reports?status=${encodeURIComponent(status)}`
+  );
+}
+
+export async function apiAdminResolveReport(
+  adminKey: string,
+  reportId: string,
+  params: {
+    status: 'reviewed' | 'dismissed';
+    resolution_note?: string;
+    reject_track?: boolean;
+  }
+): Promise<AdminApiResult<{ ok: boolean; report: ApiAdminReport }>> {
+  return adminFetch(adminKey, `/admin/reports/${encodeURIComponent(reportId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function apiAdminFetchPayouts(
+  adminKey: string
+): Promise<AdminApiResult<ApiAdminPayout[]>> {
+  const res = await adminFetch<ApiAdminPayout[] | { payouts: ApiAdminPayout[] }>(
+    adminKey,
+    '/admin/payouts'
+  );
+  if (!res.ok) return res;
+  const rows = Array.isArray(res.data) ? res.data : (res.data.payouts ?? []);
+  return { ok: true, data: rows };
+}
+
+export async function apiAdminUpdatePayout(
+  adminKey: string,
+  payoutId: string,
+  status: 'processing' | 'paid' | 'failed',
+  failureReason?: string
+): Promise<AdminApiResult<{ ok: boolean; payout: ApiAdminPayout }>> {
+  return adminFetch(adminKey, `/admin/payouts/${encodeURIComponent(payoutId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, failure_reason: failureReason }),
+  });
 }

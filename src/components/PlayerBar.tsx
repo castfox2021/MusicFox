@@ -78,6 +78,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
   const duration = track.durationSec;
   const pct = Math.min(100, Math.max(0, (currentTime / duration) * 100));
+  const isSampleSynth =
+    !track.audioUrl && !track.videoUrl && !track.audioKey && !track.videoKey;
 
   const handleSeekClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!progressRef.current) return;
@@ -87,7 +89,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   };
 
   return (
-    <footer className="relative h-[72px] bg-[#212121] border-t border-white/[0.08] px-4 flex items-center justify-between z-50 shrink-0 select-none">
+    <footer className="relative h-[64px] md:h-[72px] bg-[#212121] border-t border-white/[0.08] px-3 sm:px-4 flex items-center justify-between gap-2 z-50 shrink-0 select-none">
       {/* Top Edge Progress Bar */}
       <div
         ref={progressRef}
@@ -105,8 +107,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </div>
       </div>
 
-      {/* Left: Transport Controls & Time */}
-      <div className="flex items-center gap-2 sm:gap-3 min-w-[170px] sm:min-w-[230px]">
+      {/* Left: Transport Controls & Time (hidden on narrow mobile, shown on sm+) */}
+      <div className="hidden sm:flex items-center gap-2 sm:gap-3 min-w-[190px] sm:min-w-[230px]">
         <button
           type="button"
           onClick={onPrev}
@@ -161,13 +163,20 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </button>
 
         <div className="min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onToggleExpand}
-            className="text-sm font-medium text-white truncate block hover:underline cursor-pointer text-left max-w-full"
-          >
-            {track.title}
-          </button>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="text-sm font-medium text-white truncate hover:underline cursor-pointer text-left"
+            >
+              {track.title}
+            </button>
+            {isSampleSynth && (
+              <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-medium text-[#aaaaaa] shrink-0">
+                샘플
+              </span>
+            )}
+          </div>
           <div className="text-xs text-[#aaaaaa] truncate flex items-center gap-1">
             <button
               type="button"
@@ -220,8 +229,28 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Volume, Repeat, Shuffle, Expand */}
-      <div className="flex items-center gap-1 sm:gap-2 min-w-[140px] sm:min-w-[230px] justify-end">
+      {/* Right: Mobile Mini Controls + Desktop Volume, Repeat, Shuffle, Expand */}
+      <div className="flex items-center gap-0.5 sm:gap-2 shrink-0 sm:min-w-[180px] justify-end">
+        <button
+          type="button"
+          onClick={onTogglePlay}
+          className="sm:hidden p-2 rounded-full hover:bg-white/10 text-white transition-colors cursor-pointer"
+          aria-label={isPlaying ? '일시정지' : '재생'}
+        >
+          {isPlaying ? (
+            <Pause className="w-5 h-5 fill-white" />
+          ) : (
+            <Play className="w-5 h-5 fill-white ml-0.5" />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onNext}
+          className="sm:hidden p-2 rounded-full hover:bg-white/10 text-white transition-colors cursor-pointer"
+          aria-label="다음 트랙"
+        >
+          <SkipForward className="w-5 h-5 fill-white" />
+        </button>
         <div className="hidden lg:flex items-center gap-1.5 mr-1 group">
           <button
             type="button"
@@ -249,7 +278,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         <button
           type="button"
           onClick={onToggleRepeat}
-          className={`p-2 rounded-full hover:bg-white/10 transition-colors cursor-pointer ${
+          className={`hidden sm:inline-flex p-2 rounded-full hover:bg-white/10 transition-colors cursor-pointer ${
             repeat !== 'off' ? 'text-white' : 'text-[#aaaaaa]'
           }`}
           title={
@@ -270,7 +299,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         <button
           type="button"
           onClick={onToggleShuffle}
-          className={`p-2 rounded-full hover:bg-white/10 transition-colors cursor-pointer ${
+          className={`hidden sm:inline-flex p-2 rounded-full hover:bg-white/10 transition-colors cursor-pointer ${
             shuffle ? 'text-white' : 'text-[#aaaaaa]'
           }`}
           title="셔플"

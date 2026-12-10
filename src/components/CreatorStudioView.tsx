@@ -37,6 +37,15 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   const [accountHolder, setAccountHolder] = useState('');
 
   useEffect(() => {
+    if (!withdrawModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWithdrawModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [withdrawModalOpen]);
+
+  useEffect(() => {
     if (!user.loggedIn) {
       setPayouts([]);
       return;
@@ -45,36 +54,18 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   }, [user.loggedIn, user.creatorEarningsWon]);
 
   useEffect(() => {
+    if (!user.loggedIn) {
+      setLedger([]);
+      return;
+    }
     void apiGetLedger().then((rows) => {
       if (rows && rows.length > 0) {
         setLedger(rows);
       } else {
-        setLedger([
-          {
-            id: 'led-1',
-            kind: 'creator_ad_share',
-            amount_fp_or_won: 4500,
-            description: 'AI 업로드 트랙 광고 수익 배분 (60%)',
-            created_at: '오늘',
-          },
-          {
-            id: 'led-2',
-            kind: 'creator_premium_share',
-            amount_fp_or_won: 7900,
-            description: 'Premium 구독자 스트리밍 풀 정산 (70%)',
-            created_at: '어제',
-          },
-          {
-            id: 'led-3',
-            kind: 'listener_ad_reward',
-            amount_fp_or_won: 15,
-            description: '광고 시청 완료 청취 리워드 (+15 FP)',
-            created_at: '방금 전',
-          },
-        ]);
+        setLedger([]);
       }
     });
-  }, [user.foxPoints, user.creatorEarningsWon]);
+  }, [user.loggedIn, user.foxPoints, user.creatorEarningsWon]);
 
   const userUploadedTracks = tracks.filter((t) => t.uploadedByUser);
   const aiTracks = tracks.filter((t) => t.isAiGenerated);
@@ -233,9 +224,9 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
       {/* Creator Track Earnings Table */}
       <section>
         <h2 className="text-lg font-bold text-white mb-3">
-          {userUploadedTracks.length > 0
-            ? '내가 업로드한 AI 음악 수익 현황'
-            : '인기 AI 크리에이터 트랙 수익 예시 (직접 곡을 올려보세요!)'}
+          {user.loggedIn && userUploadedTracks.length > 0
+            ? '내가 업로드한 음악 수익 현황'
+            : '데모 트랙 예시 안내 (실제 내 원장 아님)'}
         </h2>
 
         <div className="rounded-xl border border-white/10 bg-[#141414] overflow-hidden">
@@ -271,9 +262,32 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                           {track.aiTool}
                         </span>
                       )}
+                      {track.uploadedByUser && track.moderationStatus === 'pending' && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-[10px] font-semibold text-amber-300">
+                          검수 대기
+                        </span>
+                      )}
+                      {track.uploadedByUser && track.moderationStatus === 'rejected' && (
+                        <span
+                          title={track.moderationNote || '관리자 검수에서 반려되었습니다.'}
+                          className="px-2 py-0.5 rounded-full bg-red-500/20 text-[10px] font-semibold text-red-300"
+                        >
+                          반려됨
+                        </span>
+                      )}
+                      {track.uploadedByUser && track.moderationStatus === 'approved' && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-[10px] font-semibold text-emerald-300">
+                          공개 승인
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-[#aaaaaa] truncate mt-0.5">
                       {track.artist} • {track.plays}
+                      {track.uploadedByUser &&
+                        track.moderationStatus === 'rejected' &&
+                        track.moderationNote && (
+                          <span className="text-red-300"> • 사유: {track.moderationNote}</span>
+                        )}
                     </div>
                   </div>
                 </div>
@@ -339,6 +353,22 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
           <Receipt className="w-4 h-4 text-[#fbbf24]" />
           <span>수익 · 리워드 원장 내역</span>
         </h2>
+        {!user.loggedIn ? (
+          <div className="rounded-xl border border-white/10 bg-[#141414] p-5 text-sm text-[#aaaaaa] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span>게스트 모드에서는 개인 원장이 비어 있습니다. 로그인 후 본인 계정의 적립·정산 내역만 표시됩니다.</span>
+            <button
+              type="button"
+              onClick={onOpenMembership}
+              className="px-4 py-2 rounded-full bg-white text-black text-xs font-bold shrink-0 cursor-pointer"
+            >
+              로그인 / 가입하기
+            </button>
+          </div>
+        ) : ledger.length === 0 ? (
+          <div className="rounded-xl border border-white/10 bg-[#141414] p-5 text-sm text-[#aaaaaa]">
+            아직 기록된 수익·리워드 원장 내역이 없습니다.
+          </div>
+        ) : (
         <div className="rounded-xl border border-white/10 bg-[#141414] divide-y divide-white/[0.06]">
           {ledger.map((item) => {
             const isFp = item.kind === 'listener_ad_reward' || item.kind === 'redeem';
@@ -363,9 +393,15 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
             );
           })}
         </div>
+        )}
       </section>
       {withdrawModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="크리에이터 수익 출금 신청"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-md rounded-2xl bg-[#1a1a1a] border border-white/15 p-6 space-y-4">
             <h3 className="text-lg font-bold text-white">크리에이터 수익 출금 신청</h3>
             <p className="text-xs text-[#aaaaaa]">
@@ -381,9 +417,10 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
               />
               <input
                 type="text"
+                inputMode="numeric"
                 placeholder="계좌번호 (- 없이 또는 포함 입력)"
                 value={accountNumber}
-                onChange={(e) => setAccountNumber(e.target.value)}
+                onChange={(e) => setAccountNumber(e.target.value.replace(/[^0-9-]/g, ''))}
                 className="w-full px-3.5 py-2.5 rounded-lg bg-black/50 border border-white/15 text-sm text-white placeholder-[#777777]"
               />
               <input
@@ -404,7 +441,11 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
               </button>
               <button
                 type="button"
-                disabled={!bankName.trim() || !accountNumber.trim() || !accountHolder.trim()}
+                disabled={
+                  !bankName.trim() ||
+                  accountNumber.replace(/-/g, '').length < 6 ||
+                  !accountHolder.trim()
+                }
                 onClick={() => {
                   onWithdrawCreator({
                     bank_name: bankName.trim(),

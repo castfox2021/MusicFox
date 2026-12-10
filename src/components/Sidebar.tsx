@@ -10,6 +10,7 @@ import {
   Pin,
   Coins,
   Upload,
+  ShieldCheck,
 } from 'lucide-react';
 import type { DetailView, NavTab, Playlist } from '../types/music';
 
@@ -25,6 +26,8 @@ interface SidebarProps {
   onPlayPlaylist: (playlist: Playlist) => void;
   onOpenUpload: () => void;
   onOpenLegal: (kind: 'privacy' | 'terms') => void;
+  canModerate?: boolean;
+  onOpenModeration?: () => void;
 }
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -47,10 +50,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onPlayPlaylist,
   onOpenUpload,
   onOpenLegal,
+  canModerate = false,
+  onOpenModeration,
 }) => {
   return (
     <aside
-      className={`bg-[#030303] border-r border-white/[0.08] flex flex-col shrink-0 transition-all duration-200 select-none ${
+      className={`hidden md:flex bg-[#030303] border-r border-white/[0.08] flex-col shrink-0 transition-all duration-200 select-none ${
         collapsed ? 'w-[72px]' : 'w-[240px]'
       }`}
     >
@@ -112,6 +117,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Plus className="w-4 h-4 shrink-0" />
           {!collapsed && <span>새 재생목록</span>}
         </button>
+
+        {canModerate && onOpenModeration && (
+          <button
+            type="button"
+            onClick={onOpenModeration}
+            className={`w-full flex items-center justify-center gap-2 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-medium transition-colors cursor-pointer ${
+              collapsed ? 'h-10 w-10 mx-auto p-0' : 'py-2 px-4 text-sm'
+            }`}
+            title="검수 콘솔"
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            {!collapsed && <span>검수 콘솔</span>}
+          </button>
+        )}
       </div>
 
       {/* Playlists List */}

@@ -5,12 +5,19 @@ import express from 'express';
 import cors from 'cors';
 import { migrateSchema, pool, USER_PUBLIC_COLUMNS } from './db.js';
 import {
+  generateOneTimeCode,
+  hashOneTimeToken,
+  sendAuthActionEmail,
+  timingSafeEqualHex,
+} from './authTokens.js';
+import {
   optionalAuth,
   requireAuth,
   signAdSessionToken,
   signAuthToken,
   signPlaySessionToken,
   verifyAdSessionTokenDetails,
+  verifyAuthToken,
   verifyPlaySessionTokenDetails,
   type AuthedRequest,
 } from './auth.js';
@@ -116,25 +123,92 @@ app.get('/api/config/ads', async (_req, res) => {
   res.json(config);
 });
 
-function requireAdmin(
-  req: express.Request,
+function hasValidAdminKey(req: express.Request): { configured: boolean; valid: boolean } {
+  const adminKey = process.env.ADMIN_KEY;
+  if (!adminKey) return { configured: false, valid: false };
+  const provided = String(req.headers['x-admin-key'] ?? '');
+  if (!provided) return { configured: true, valid: false };
+  const a = Buffer.from(adminKey, 'utf8');
+  const b = Buffer.from(provided, 'utf8');
+  return {
+    configured: true,
+    valid: a.length === b.length && crypto.timingSafeEqual(a, b),
+  };
+}
+
+async function getBearerUserRole(req: express.Request): Promise<{ userId: string; role: string } | null> {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return null;
+  const payload = verifyAuthToken(header.slice(7));
+  if (!payload?.userId) return null;
+  const result = await pool.query('SELECT id, role FROM users WHERE id = $1', [payload.userId]);
+  const row = result.rows[0];
+  if (!row) return null;
+  return { userId: String(row.id), role: String(row.role ?? 'user') };
+}
+
+async function requireAdmin(
+  req: AuthedRequest,
   res: express.Response,
   next: express.NextFunction
 ) {
-  const adminKey = process.env.ADMIN_KEY;
-  if (!adminKey) {
+  const keyCheck = hasValidAdminKey(req);
+  if (keyCheck.valid) {
+    next();
+    return;
+  }
+  const actor = await getBearerUserRole(req).catch(() => null);
+  if (actor?.role === 'admin') {
+    req.userId = actor.userId;
+    next();
+    return;
+  }
+  if (!keyCheck.configured && !req.headers.authorization) {
     res.status(503).json({ error: 'ADMIN_KEY is not configured on the server' });
     return;
   }
-  const provided = String(req.headers['x-admin-key'] ?? '');
-  const a = Buffer.from(adminKey, 'utf8');
-  const b = Buffer.from(provided, 'utf8');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    res.status(403).json({ error: 'Forbidden: invalid admin key' });
+  res.status(403).json({ error: 'Forbidden: admin permission required' });
+}
+
+async function requireModerator(
+  req: AuthedRequest,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const keyCheck = hasValidAdminKey(req);
+  if (keyCheck.valid) {
+    next();
     return;
   }
-  next();
+  const actor = await getBearerUserRole(req).catch(() => null);
+  if (actor && (actor.role === 'moderator' || actor.role === 'admin')) {
+    req.userId = actor.userId;
+    next();
+    return;
+  }
+  res.status(403).json({ error: 'Forbidden: moderator or admin permission required' });
 }
+
+app.patch('/api/admin/users/:userId/role', requireAdmin, async (req, res) => {
+  const role = String(req.body?.role ?? '');
+  if (role !== 'user' && role !== 'moderator' && role !== 'admin') {
+    res.status(400).json({ error: 'role must be user, moderator, or admin' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE users SET role = $2 WHERE id::text = $1 RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [req.params.userId, role]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json({ ok: true, user: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
 
 app.get('/api/admin/ads', requireAdmin, async (_req, res) => {
   const config = await getAdConfig();
@@ -270,6 +344,131 @@ app.put('/api/admin/ads', requireAdmin, async (req, res) => {
   }
 });
 
+app.get('/api/admin/tracks', requireModerator, async (req, res) => {
+  const status = String(req.query.status ?? 'pending');
+  try {
+    const result =
+      status === 'all'
+        ? await pool.query(
+            `SELECT t.*, u.email AS creator_email, u.display_name AS creator_display_name
+             FROM tracks t
+             LEFT JOIN users u ON u.id = t.creator_user_id
+             ORDER BY t.created_at DESC
+             LIMIT 100`
+          )
+        : await pool.query(
+            `SELECT t.*, u.email AS creator_email, u.display_name AS creator_display_name
+             FROM tracks t
+             LEFT JOIN users u ON u.id = t.creator_user_id
+             WHERE t.moderation_status = $1
+             ORDER BY t.created_at DESC
+             LIMIT 100`,
+            [status]
+          );
+    const rows = await attachSignedThumbnails(result.rows, getApiOrigin(req));
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.patch('/api/admin/tracks/:trackId/moderation', requireModerator, async (req, res) => {
+  const { status, note } = req.body ?? {};
+  if (status !== 'approved' && status !== 'rejected' && status !== 'pending') {
+    res.status(400).json({ error: 'status must be approved, rejected, or pending' });
+    return;
+  }
+  const noteText = typeof note === 'string' ? note.trim().slice(0, 500) : '';
+  try {
+    const result = await pool.query(
+      `UPDATE tracks
+       SET moderation_status = $2,
+           moderation_note = $3,
+           reviewed_at = CASE WHEN $2 = 'pending' THEN NULL ELSE NOW() END
+       WHERE id::text = $1
+       RETURNING *`,
+      [req.params.trackId, status, noteText]
+    );
+    if (!result.rows[0]) {
+      res.status(404).json({ error: 'Track not found' });
+      return;
+    }
+    res.json({ ok: true, track: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/admin/reports', requireModerator, async (req, res) => {
+  const status = String(req.query.status ?? 'open');
+  try {
+    const result =
+      status === 'all'
+        ? await pool.query(
+            `SELECT r.*, u.email AS reporter_email
+             FROM reports r
+             LEFT JOIN users u ON u.id = r.reporter_user_id
+             ORDER BY r.created_at DESC
+             LIMIT 100`
+          )
+        : await pool.query(
+            `SELECT r.*, u.email AS reporter_email
+             FROM reports r
+             LEFT JOIN users u ON u.id = r.reporter_user_id
+             WHERE r.status = $1
+             ORDER BY r.created_at DESC
+             LIMIT 100`,
+            [status]
+          );
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.patch('/api/admin/reports/:reportId', requireModerator, async (req, res) => {
+  const { status, resolution_note, reject_track } = req.body ?? {};
+  if (status !== 'reviewed' && status !== 'dismissed') {
+    res.status(400).json({ error: 'status must be reviewed or dismissed' });
+    return;
+  }
+  const noteText = typeof resolution_note === 'string' ? resolution_note.trim().slice(0, 500) : '';
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE reports
+       SET status = $2, resolution_note = $3, reviewed_at = NOW()
+       WHERE id::text = $1
+       RETURNING *`,
+      [req.params.reportId, status, noteText]
+    );
+    const report = updated.rows[0];
+    if (!report) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'Report not found' });
+      return;
+    }
+    if (reject_track === true && report.target_type === 'track') {
+      await client.query(
+        `UPDATE tracks
+         SET moderation_status = 'rejected',
+             moderation_note = CASE WHEN $2 <> '' THEN $2 ELSE '신고 검토 후 비공개 처리됨' END,
+             reviewed_at = NOW()
+         WHERE id::text = $1`,
+        [report.target_id, noteText]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, report });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
+  }
+});
+
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -320,7 +519,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
   try {
     const result = await pool.query(
-      `SELECT id, email, password_hash, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won
+      `SELECT id, email, password_hash, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won, email_verified, role
        FROM users WHERE email = $1`,
       [String(email).toLowerCase().trim()]
     );
@@ -343,6 +542,194 @@ app.post('/api/auth/login', async (req, res) => {
     res.json({ token, user });
   } catch (err) {
     res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/auth/request-email-verification', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const userRes = await pool.query(
+      'SELECT id, email, email_verified FROM users WHERE id = $1',
+      [req.userId]
+    );
+    const user = userRes.rows[0];
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    if (user.email_verified) {
+      res.json({ ok: true, already_verified: true });
+      return;
+    }
+
+    const code = generateOneTimeCode();
+    const tokenHash = hashOneTimeToken(user.email, 'verify_email', code);
+    await pool.query(
+      `INSERT INTO auth_action_tokens (user_id, purpose, token_hash, expires_at)
+       VALUES ($1, 'verify_email', $2, NOW() + INTERVAL '15 minutes')`,
+      [user.id, tokenHash]
+    );
+
+    const mail = await sendAuthActionEmail({
+      to: user.email,
+      purpose: 'verify_email',
+      code,
+    });
+
+    res.json({
+      ok: true,
+      delivered: mail.delivered,
+      ...(process.env.NODE_ENV !== 'production' && !mail.delivered ? { dev_code: code } : {}),
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/auth/verify-email', requireAuth, async (req: AuthedRequest, res) => {
+  const code = String(req.body?.code ?? '').trim();
+  if (!code) {
+    res.status(400).json({ error: 'Verification code is required' });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const userRes = await client.query('SELECT id, email FROM users WHERE id = $1 FOR UPDATE', [
+      req.userId,
+    ]);
+    const user = userRes.rows[0];
+    if (!user) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    const expectedHash = hashOneTimeToken(user.email, 'verify_email', code);
+    const tokRes = await client.query(
+      `SELECT id, token_hash
+       FROM auth_action_tokens
+       WHERE user_id = $1 AND purpose = 'verify_email' AND used_at IS NULL AND expires_at > NOW()
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      [user.id]
+    );
+
+    const matched = tokRes.rows.find((r) => timingSafeEqualHex(String(r.token_hash), expectedHash));
+    if (!matched) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Invalid or expired verification code' });
+      return;
+    }
+
+    await client.query('UPDATE auth_action_tokens SET used_at = NOW() WHERE id = $1', [matched.id]);
+    const updated = await client.query(
+      `UPDATE users SET email_verified = TRUE WHERE id = $1 RETURNING ${USER_PUBLIC_COLUMNS}`,
+      [user.id]
+    );
+    await client.query('COMMIT');
+    res.json({ ok: true, user: updated.rows[0] });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const email = String(req.body?.email ?? '').toLowerCase().trim();
+  if (!email || !email.includes('@')) {
+    res.status(400).json({ error: 'Valid email is required' });
+    return;
+  }
+
+  try {
+    const userRes = await pool.query(
+      'SELECT id, email, password_hash FROM users WHERE email = $1',
+      [email]
+    );
+    const user = userRes.rows[0];
+    if (!user || !user.password_hash) {
+      res.json({ ok: true, delivered: false });
+      return;
+    }
+
+    const code = generateOneTimeCode();
+    const tokenHash = hashOneTimeToken(user.email, 'reset_password', code);
+    await pool.query(
+      `INSERT INTO auth_action_tokens (user_id, purpose, token_hash, expires_at)
+       VALUES ($1, 'reset_password', $2, NOW() + INTERVAL '15 minutes')`,
+      [user.id, tokenHash]
+    );
+
+    const mail = await sendAuthActionEmail({
+      to: user.email,
+      purpose: 'reset_password',
+      code,
+    });
+
+    res.json({
+      ok: true,
+      delivered: mail.delivered,
+      ...(process.env.NODE_ENV !== 'production' && !mail.delivered ? { dev_code: code } : {}),
+    });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  const email = String(req.body?.email ?? '').toLowerCase().trim();
+  const code = String(req.body?.code ?? '').trim();
+  const newPassword = String(req.body?.new_password ?? '');
+
+  if (!email || !code || newPassword.length < 6) {
+    res.status(400).json({ error: 'Valid email, code, and new_password (min 6 chars) required' });
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const userRes = await client.query(
+      'SELECT id, email, password_hash FROM users WHERE email = $1 FOR UPDATE',
+      [email]
+    );
+    const user = userRes.rows[0];
+    if (!user || !user.password_hash) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Invalid or expired reset code' });
+      return;
+    }
+
+    const expectedHash = hashOneTimeToken(user.email, 'reset_password', code);
+    const tokRes = await client.query(
+      `SELECT id, token_hash
+       FROM auth_action_tokens
+       WHERE user_id = $1 AND purpose = 'reset_password' AND used_at IS NULL AND expires_at > NOW()
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      [user.id]
+    );
+
+    const matched = tokRes.rows.find((r) => timingSafeEqualHex(String(r.token_hash), expectedHash));
+    if (!matched) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ error: 'Invalid or expired reset code' });
+      return;
+    }
+
+    const hash = await bcrypt.hash(newPassword, 10);
+    await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, hash]);
+    await client.query('UPDATE auth_action_tokens SET used_at = NOW() WHERE id = $1', [matched.id]);
+    await client.query('COMMIT');
+    res.json({ ok: true });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    res.status(500).json({ error: String(err) });
+  } finally {
+    client.release();
   }
 });
 
@@ -562,7 +949,9 @@ app.delete('/api/auth/me', requireAuth, async (req: AuthedRequest, res) => {
 // App Store Guideline 1.2: UGC Report (track / comment)
 app.post('/api/reports', optionalAuth, async (req: AuthedRequest, res) => {
   const { targetType, targetId, reason } = req.body ?? {};
-  if ((targetType !== 'track' && targetType !== 'comment') || !targetId || !reason) {
+  const trimmedTargetId = String(targetId ?? '').trim();
+  const trimmedReason = String(reason ?? '').trim();
+  if ((targetType !== 'track' && targetType !== 'comment') || !trimmedTargetId || !trimmedReason) {
     res.status(400).json({ error: 'targetType (track|comment), targetId, and reason are required' });
     return;
   }
@@ -571,7 +960,7 @@ app.post('/api/reports', optionalAuth, async (req: AuthedRequest, res) => {
       `INSERT INTO reports (reporter_user_id, target_type, target_id, reason)
        VALUES ($1, $2, $3, $4)
        RETURNING id, target_type, target_id, created_at`,
-      [req.userId ?? null, targetType, String(targetId), String(reason).slice(0, 500)]
+      [req.userId ?? null, targetType, trimmedTargetId, trimmedReason.slice(0, 500)]
     );
     res.status(201).json({ ok: true, report: result.rows[0] });
   } catch (err) {
@@ -629,16 +1018,26 @@ app.put(
   }
 );
 
-app.get('/api/media/play-url/:trackId', async (req, res) => {
+app.get('/api/media/play-url/:trackId', optionalAuth, async (req: AuthedRequest, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, audio_key, video_key, audio_url, media_type FROM tracks WHERE id = $1',
+      'SELECT id, creator_user_id, moderation_status, audio_key, video_key, audio_url, media_type FROM tracks WHERE id::text = $1',
       [req.params.trackId]
     );
     const track = result.rows[0];
     if (!track) {
       res.status(404).json({ error: 'Track not found' });
       return;
+    }
+    const isOwner = Boolean(req.userId && track.creator_user_id && String(track.creator_user_id) === req.userId);
+    if (track.moderation_status !== 'approved' && !isOwner) {
+      const hasAdminKey = hasValidAdminKey(req).valid;
+      const actor = !hasAdminKey && req.userId ? await getBearerUserRole(req).catch(() => null) : null;
+      const isReviewer = hasAdminKey || actor?.role === 'moderator' || actor?.role === 'admin';
+      if (!isReviewer) {
+        res.status(404).json({ error: 'Track not found' });
+        return;
+      }
     }
 
     const origin = getApiOrigin(req);
@@ -918,7 +1317,22 @@ async function attachSignedThumbnails(
 
 app.get('/api/tracks', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM tracks ORDER BY created_at DESC');
+    const result = await pool.query(
+      `SELECT * FROM tracks WHERE moderation_status = 'approved' ORDER BY created_at DESC`
+    );
+    const rows = await attachSignedThumbnails(result.rows, getApiOrigin(req));
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.get('/api/me/tracks', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT * FROM tracks WHERE creator_user_id = $1 ORDER BY created_at DESC`,
+      [req.userId]
+    );
     const rows = await attachSignedThumbnails(result.rows, getApiOrigin(req));
     res.json(rows);
   } catch (err) {
@@ -933,7 +1347,7 @@ app.get('/api/search', async (req, res) => {
   const offset = Math.max(0, Number(req.query.offset ?? 0) || 0);
 
   try {
-    const conditions: string[] = [];
+    const conditions: string[] = [`moderation_status = 'approved'`];
     const params: unknown[] = [];
 
     if (q) {
@@ -1048,12 +1462,14 @@ app.get('/api/recommendations', optionalAuth, async (req: AuthedRequest, res) =>
             `SELECT *,
                CASE WHEN genre = ANY($1::text[]) THEN 1 ELSE 0 END AS pref_score
              FROM tracks
+             WHERE moderation_status = 'approved'
              ORDER BY pref_score DESC, plays_count DESC, created_at DESC
              LIMIT 12`,
             [preferredGenres]
           )
         : await pool.query(
             `SELECT * FROM tracks
+             WHERE moderation_status = 'approved'
              ORDER BY plays_count DESC, created_at DESC
              LIMIT 12`
           );
@@ -1109,8 +1525,8 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
 
     try {
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec, moderation_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'pending')
          RETURNING *`,
         [
           req.userId,
@@ -1882,7 +2298,7 @@ app.post('/api/payments/google-rtdn', async (req, res) => {
 app.get('/api/stats', async (_req, res) => {
   try {
     const [tracksRes, usersRes, adsRes] = await Promise.all([
-      pool.query('SELECT COUNT(*)::int AS total_tracks, COALESCE(SUM(plays_count),0)::bigint AS total_plays, COALESCE(SUM(earnings_won),0)::bigint AS total_creator_won FROM tracks'),
+      pool.query("SELECT COUNT(*)::int AS total_tracks, COALESCE(SUM(plays_count),0)::bigint AS total_plays, COALESCE(SUM(earnings_won),0)::bigint AS total_creator_won FROM tracks WHERE moderation_status = 'approved'"),
       pool.query('SELECT COUNT(*)::int AS total_users, COALESCE(SUM(fox_points),0)::bigint AS total_fp FROM users'),
       pool.query('SELECT COUNT(*)::int AS total_ads FROM ad_events'),
     ]);

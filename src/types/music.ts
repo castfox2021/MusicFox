@@ -65,6 +65,8 @@ export interface Track {
   mediaType?: 'audio' | 'video' | 'both';
   uploadedByUser?: boolean;
   creatorUserId?: string | null;
+  moderationStatus?: 'pending' | 'approved' | 'rejected';
+  moderationNote?: string | null;
   earningsWon?: number;
   adImpressions?: number;
 }
@@ -128,6 +130,8 @@ export interface UserAccount {
   foxPoints: number;
   adViewsCount: number;
   creatorEarningsWon: number;
+  emailVerified?: boolean;
+  role?: 'user' | 'moderator' | 'admin';
   createdAt?: string;
   trialEndsAt?: string | null;
 }

@@ -12,7 +12,7 @@ export const pool = new Pool({
 });
 
 export const USER_PUBLIC_COLUMNS =
-  'id, email, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won, created_at, trial_ends_at';
+  'id, email, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won, email_verified, role, created_at, trial_ends_at';
 
 export async function migrateSchema(): Promise<void> {
   await pool.query(`
@@ -23,7 +23,22 @@ export async function migrateSchema(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS provider_sub TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE users ADD CONSTRAINT users_role_check
+      CHECK (role IN ('user', 'moderator', 'admin'));
     ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+    CREATE TABLE IF NOT EXISTS auth_action_tokens (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
 
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY,
@@ -43,6 +58,12 @@ export async function migrateSchema(): Promise<void> {
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'audio';
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS monetized BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS inspired_by_track_id TEXT;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'approved';
+    ALTER TABLE tracks DROP CONSTRAINT IF EXISTS tracks_moderation_status_check;
+    ALTER TABLE tracks ADD CONSTRAINT tracks_moderation_status_check
+      CHECK (moderation_status IN ('pending', 'approved', 'rejected'));
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS moderation_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS comments (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -80,8 +101,18 @@ export async function migrateSchema(): Promise<void> {
       target_type TEXT NOT NULL CHECK (target_type IN ('track', 'comment')),
       target_id TEXT NOT NULL,
       reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'reviewed', 'dismissed')),
+      resolution_note TEXT NOT NULL DEFAULT '',
+      reviewed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';
+    ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_status_check;
+    ALTER TABLE reports ADD CONSTRAINT reports_status_check
+      CHECK (status IN ('open', 'reviewed', 'dismissed'));
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS resolution_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS user_likes (
       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

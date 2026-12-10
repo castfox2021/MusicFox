@@ -1,7 +1,13 @@
-import React, { useRef, useState } from 'react';
-import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard, Camera, Trash2, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Crown, Check, Sparkles, Coins, SkipForward, Tv, CreditCard, Camera, Trash2, AlertTriangle, MailCheck } from 'lucide-react';
 import type { MembershipTier, UserAccount } from '../types/music';
-import { apiDeleteAvatar, apiUploadAvatar, getAuthToken } from '../services/api';
+import {
+  apiDeleteAvatar,
+  apiRequestEmailVerification,
+  apiUploadAvatar,
+  apiVerifyEmail,
+  getAuthToken,
+} from '../services/api';
 
 interface MembershipModalProps {
   isOpen: boolean;
@@ -9,6 +15,7 @@ interface MembershipModalProps {
   onClose: () => void;
   onSelectTier: (tier: MembershipTier) => void;
   onAvatarUpdated?: (avatarUrl: string | null) => void;
+  onEmailVerified?: () => void;
   onDeleteAccount?: () => void;
 }
 
@@ -18,12 +25,26 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
   onClose,
   onSelectTier,
   onAvatarUpdated,
+  onEmailVerified,
   onDeleteAccount,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -79,7 +100,12 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="MusicFox 멤버십 및 광고 설정"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-2xl bg-[#181818] rounded-2xl border border-white/15 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <div className="flex items-center gap-2">
@@ -123,6 +149,43 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <div className="text-sm font-bold text-white">{user.name}</div>
+                    {user.emailVerified ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1">
+                        <MailCheck className="w-3 h-3" />
+                        이메일 인증됨
+                      </span>
+                    ) : getAuthToken() ? (
+                      <button
+                        type="button"
+                        disabled={verifyLoading}
+                        onClick={async () => {
+                          setVerifyLoading(true);
+                          setVerifyMsg(null);
+                          try {
+                            const res = await apiRequestEmailVerification();
+                            if (res?.already_verified) {
+                              onEmailVerified?.();
+                              return;
+                            }
+                            if (res?.ok) {
+                              setVerifyOpen(true);
+                              setVerifyMsg(
+                                res.dev_code
+                                  ? `인증 코드가 생성되었습니다 (개발 코드: ${res.dev_code})`
+                                  : '이메일로 6자리 인증 코드를 발송했습니다.'
+                              );
+                            } else {
+                              setVerifyMsg('인증 코드 발송에 실패했습니다.');
+                            }
+                          } finally {
+                            setVerifyLoading(false);
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[10px] font-bold cursor-pointer"
+                      >
+                        이메일 미인증 · 인증하기
+                      </button>
+                    ) : null}
                     {user.trialEndsAt && new Date(user.trialEndsAt).getTime() > Date.now() && (
                       <span className="px-2 py-0.5 rounded-full bg-[#ff4e45]/20 text-[#ff6b63] text-[10px] font-bold">
                         Premium 무료 체험 중
@@ -136,6 +199,43 @@ export const MembershipModal: React.FC<MembershipModalProps> = ({
                   </div>
                   {avatarError && (
                     <div className="text-xs text-[#ff6b63] mt-1">{avatarError}</div>
+                  )}
+                  {verifyMsg && (
+                    <div className="text-xs text-emerald-300 mt-1">{verifyMsg}</div>
+                  )}
+                  {verifyOpen && !user.emailVerified && (
+                    <div className="flex items-center gap-2 mt-2">
+                      <input
+                        type="text"
+                        value={verifyCode}
+                        onChange={(e) => setVerifyCode(e.target.value)}
+                        placeholder="6자리 인증 코드"
+                        className="w-32 px-2.5 py-1 rounded bg-black/50 border border-white/20 text-xs text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={!verifyCode.trim() || verifyLoading}
+                        onClick={async () => {
+                          setVerifyLoading(true);
+                          try {
+                            const res = await apiVerifyEmail(verifyCode.trim());
+                            if (res?.ok) {
+                              setVerifyOpen(false);
+                              setVerifyCode('');
+                              setVerifyMsg('이메일 인증이 완료되었습니다.');
+                              onEmailVerified?.();
+                            } else {
+                              setVerifyMsg('인증 코드가 올바르지 않거나 만료되었습니다.');
+                            }
+                          } finally {
+                            setVerifyLoading(false);
+                          }
+                        }}
+                        className="px-3 py-1 rounded bg-emerald-500 text-black text-xs font-bold hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+                      >
+                        확인
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

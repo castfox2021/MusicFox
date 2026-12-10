@@ -64,6 +64,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   const [mediaMode, setMediaMode] = useState<MediaMode>('song');
   const [comments, setComments] = useState<TrackComment[]>([]);
   const [commentInput, setCommentInput] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -120,7 +121,7 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
             createdAt: r.created_at,
           }))
         );
-      } else {
+      } else if (currentTrack.id.startsWith('trk-')) {
         setComments([
           {
             id: 'seed-c1',
@@ -137,6 +138,8 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
             createdAt: '1시간 전',
           },
         ]);
+      } else {
+        setComments([]);
       }
     });
     return () => {
@@ -147,26 +150,31 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = commentInput.trim();
-    if (!text) return;
+    if (!text || postingComment) return;
+    setPostingComment(true);
     setCommentInput('');
 
-    const created = await apiPostComment(currentTrack.id, text);
-    const nextComment: TrackComment = created
-      ? {
-          id: created.id,
-          trackId: created.track_id,
-          authorName: created.author_name,
-          body: created.body,
-          createdAt: '방금 전',
-        }
-      : {
-          id: `local-${Date.now()}`,
-          trackId: currentTrack.id,
-          authorName: '나 (FoxCreator)',
-          body: text,
-          createdAt: '방금 전',
-        };
-    setComments((prev) => [nextComment, ...prev]);
+    try {
+      const created = await apiPostComment(currentTrack.id, text);
+      const nextComment: TrackComment = created
+        ? {
+            id: created.id,
+            trackId: created.track_id,
+            authorName: created.author_name,
+            body: created.body,
+            createdAt: '방금 전',
+          }
+        : {
+            id: `local-${Date.now()}`,
+            trackId: currentTrack.id,
+            authorName: '나 (FoxCreator)',
+            body: text,
+            createdAt: '방금 전',
+          };
+      setComments((prev) => [nextComment, ...prev]);
+    } finally {
+      setPostingComment(false);
+    }
   };
 
   useEffect(() => {

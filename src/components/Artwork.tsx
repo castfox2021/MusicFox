@@ -41,8 +41,13 @@ export const Artwork: React.FC<ArtworkProps> = ({
   className = '',
 }) => {
   const uid = React.useId().replace(/:/g, '');
+  const [imgFailed, setImgFailed] = React.useState(false);
 
-  if (imageUrl) {
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
+
+  if (imageUrl && !imgFailed) {
     return (
       <div
         className={`relative overflow-hidden shrink-0 select-none ${SIZE_CLASSES[size]} ${ROUNDED_CLASSES[rounded]} ${className}`}
@@ -53,6 +58,8 @@ export const Artwork: React.FC<ArtworkProps> = ({
         <img
           src={imageUrl}
           alt={title}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
           className="w-full h-full object-cover block"
         />
       </div>

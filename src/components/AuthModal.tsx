@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, LogIn, UserPlus } from 'lucide-react';
 import {
   apiAppleLogin,
+  apiForgotPassword,
   apiGoogleLogin,
-  apiLogin,
-  apiRegister,
+  apiLoginDetailed,
+  apiRegisterDetailed,
+  apiResetPassword,
   type ApiUser,
 } from '../services/api';
 
@@ -51,12 +53,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onSuccess,
   onOfflineDemoLogin,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -114,31 +127,82 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onClose();
   };
 
+  const mapAuthErrorMessage = (status: number, rawError: string, isRegister: boolean) => {
+    if (status === 409) return '이미 가입된 이메일입니다. 로그인해 주세요.';
+    if (status === 401) {
+      if (rawError.toLowerCase().includes('social login')) {
+        return '소셜 로그인(Google/Apple)으로 가입된 계정입니다.';
+      }
+      return '이메일 또는 비밀번호가 올바르지 않습니다.';
+    }
+    if (status === 400) {
+      return isRegister
+        ? '유효한 이메일과 6자 이상의 비밀번호를 입력해 주세요.'
+        : '이메일과 비밀번호를 입력해 주세요.';
+    }
+    return '인증에 실패했습니다. 입력 정보를 확인해 주세요.';
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setError(null);
+    setInfoMsg(null);
     setLoading(true);
     try {
-      if (mode === 'login') {
-        const res = await apiLogin({ email, password });
-        if (res?.user) {
-          onSuccess(res.user);
-          onClose();
+      if (mode === 'forgot') {
+        const res = await apiForgotPassword(email.trim());
+        if (!res?.ok) {
+          setError('재설정 코드 요청에 실패했습니다. 이메일을 확인해 주세요.');
           return;
         }
-      } else {
-        const res = await apiRegister({
-          email,
-          password,
-          display_name: displayName || email.split('@')[0],
-        });
-        if (res?.user) {
-          onSuccess(res.user);
-          onClose();
-          return;
-        }
+        setMode('reset');
+        setInfoMsg(
+          res.dev_code
+            ? `재설정 코드가 생성되었습니다 (개발 모드 코드: ${res.dev_code})`
+            : '입력하신 이메일로 6자리 재설정 코드를 발송했습니다.'
+        );
+        return;
       }
-      onOfflineDemoLogin(displayName || email.split('@')[0] || 'FoxCreator');
+
+      if (mode === 'reset') {
+        const res = await apiResetPassword({
+          email: email.trim(),
+          code: resetCode.trim(),
+          new_password: password,
+        });
+        if (!res?.ok) {
+          setError('인증 코드가 올바르지 않거나 만료되었습니다.');
+          return;
+        }
+        setResetCode('');
+        setPassword('');
+        setMode('login');
+        setInfoMsg('비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해 주세요.');
+        return;
+      }
+
+      const res =
+        mode === 'login'
+          ? await apiLoginDetailed({ email: email.trim(), password })
+          : await apiRegisterDetailed({
+              email: email.trim(),
+              password,
+              display_name: displayName.trim() || email.trim().split('@')[0],
+            });
+
+      if (res.ok) {
+        onSuccess(res.user);
+        onClose();
+        return;
+      }
+
+      if (!res.networkError) {
+        setError(mapAuthErrorMessage(res.status, res.error, mode === 'register'));
+        return;
+      }
+
+      onOfflineDemoLogin(displayName.trim() || email.trim().split('@')[0] || 'FoxCreator');
       onClose();
     } catch {
       setError('인증에 실패했습니다. 입력 정보를 확인해 주세요.');
@@ -148,11 +212,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={mode === 'login' ? 'MusicFox 로그인' : 'MusicFox 회원가입'}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-md bg-[#181818] rounded-2xl border border-white/15 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <h3 className="text-lg font-bold text-white">
-            {mode === 'login' ? 'MusicFox 로그인' : 'MusicFox 회원가입'}
+            {mode === 'login'
+              ? 'MusicFox 로그인'
+              : mode === 'register'
+                ? 'MusicFox 회원가입'
+                : '비밀번호 재설정'}
           </h3>
           <button
             type="button"
@@ -211,26 +284,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div className="grid grid-cols-2 bg-white/[0.06] p-1 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className={`py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                  mode === 'login' ? 'bg-white text-black' : 'text-[#aaaaaa]'
-                }`}
-              >
-                로그인
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('register')}
-                className={`py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                  mode === 'register' ? 'bg-white text-black' : 'text-[#aaaaaa]'
-                }`}
-              >
-                회원가입
-              </button>
-            </div>
+            {(mode === 'login' || mode === 'register') && (
+              <div className="grid grid-cols-2 bg-white/[0.06] p-1 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMsg(null);
+                    setMode('login');
+                  }}
+                  className={`py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                    mode === 'login' ? 'bg-white text-black' : 'text-[#aaaaaa]'
+                  }`}
+                >
+                  로그인
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMsg(null);
+                    setMode('register');
+                  }}
+                  className={`py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                    mode === 'register' ? 'bg-white text-black' : 'text-[#aaaaaa]'
+                  }`}
+                >
+                  회원가입
+                </button>
+              </div>
+            )}
 
             {mode === 'register' && (
               <div>
@@ -258,19 +341,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs text-[#aaaaaa] mb-1">비밀번호</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="6자 이상"
-                className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
-              />
-            </div>
+            {mode === 'reset' && (
+              <div>
+                <label className="block text-xs text-[#aaaaaa] mb-1">6자리 인증 코드</label>
+                <input
+                  type="text"
+                  required
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value)}
+                  placeholder="123456"
+                  className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
+                />
+              </div>
+            )}
 
+            {mode !== 'forgot' && (
+              <div>
+                <label className="block text-xs text-[#aaaaaa] mb-1">
+                  {mode === 'reset' ? '새 비밀번호' : '비밀번호'}
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="6자 이상"
+                  className="w-full bg-white/[0.07] border border-white/15 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
+                />
+              </div>
+            )}
+
+            {infoMsg && <p className="text-xs text-emerald-400">{infoMsg}</p>}
             {error && <p className="text-xs text-[#ff4e45]">{error}</p>}
 
             <button
@@ -283,13 +385,47 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <LogIn className="w-4 h-4" />
                   <span>{loading ? '로그인 중...' : '이메일로 로그인'}</span>
                 </>
-              ) : (
+              ) : mode === 'register' ? (
                 <>
                   <UserPlus className="w-4 h-4" />
                   <span>{loading ? '가입 중...' : '가입하고 리워드 시작'}</span>
                 </>
+              ) : mode === 'forgot' ? (
+                <span>{loading ? '발송 중...' : '재설정 코드 받기'}</span>
+              ) : (
+                <span>{loading ? '변경 중...' : '비밀번호 변경하기'}</span>
               )}
             </button>
+
+            <div className="flex items-center justify-between pt-1 text-xs text-[#aaaaaa]">
+              {mode === 'login' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMsg(null);
+                    setMode('forgot');
+                  }}
+                  className="hover:text-white underline cursor-pointer"
+                >
+                  비밀번호를 잊으셨나요?
+                </button>
+              ) : (mode === 'forgot' || mode === 'reset') ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setInfoMsg(null);
+                    setMode('login');
+                  }}
+                  className="hover:text-white underline cursor-pointer"
+                >
+                  로그인으로 돌아가기
+                </button>
+              ) : (
+                <span />
+              )}
+            </div>
           </form>
         </div>
       </div>
