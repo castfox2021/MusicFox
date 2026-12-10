@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type express from 'express';
 import jwt from 'jsonwebtoken';
+import { pool } from './db.js';
 
 const JWT_SECRET = (() => {
   const secret = process.env.JWT_SECRET;
@@ -13,6 +14,7 @@ const JWT_SECRET = (() => {
 export interface AuthPayload {
   userId: string;
   email: string;
+  tokenVersion?: number;
 }
 
 export interface AuthedRequest extends express.Request {
@@ -122,7 +124,7 @@ export function verifyAdSessionTokenDetails(
   }
 }
 
-export function requireAuth(
+export async function requireAuth(
   req: AuthedRequest,
   res: express.Response,
   next: express.NextFunction
@@ -138,12 +140,25 @@ export function requireAuth(
     res.status(401).json({ error: 'Invalid or expired token' });
     return;
   }
+  try {
+    const userRes = await pool.query('SELECT token_version FROM users WHERE id = $1', [
+      payload.userId,
+    ]);
+    const row = userRes.rows[0];
+    if (!row || Number(row.token_version ?? 1) !== (payload.tokenVersion ?? 1)) {
+      res.status(401).json({ error: 'Session invalidated. Please sign in again.' });
+      return;
+    }
+  } catch {
+    res.status(500).json({ error: 'Authentication verification failed' });
+    return;
+  }
   req.userId = payload.userId;
   req.userEmail = payload.email;
   next();
 }
 
-export function optionalAuth(
+export async function optionalAuth(
   req: AuthedRequest,
   _res: express.Response,
   next: express.NextFunction
@@ -153,8 +168,18 @@ export function optionalAuth(
     const token = header.slice('Bearer '.length).trim();
     const payload = verifyAuthToken(token);
     if (payload) {
-      req.userId = payload.userId;
-      req.userEmail = payload.email;
+      try {
+        const userRes = await pool.query('SELECT token_version FROM users WHERE id = $1', [
+          payload.userId,
+        ]);
+        const row = userRes.rows[0];
+        if (row && Number(row.token_version ?? 1) === (payload.tokenVersion ?? 1)) {
+          req.userId = payload.userId;
+          req.userEmail = payload.email;
+        }
+      } catch {
+        // leave unauthenticated on transient DB failure
+      }
     }
   }
   next();

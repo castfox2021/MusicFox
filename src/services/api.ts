@@ -362,6 +362,62 @@ export async function apiRedeemPoints(): Promise<{
   });
 }
 
+export type CreateTrackResult =
+  | { ok: true; track: Record<string, unknown> }
+  | { ok: false; status: number; error: string };
+
+export async function apiCreateTrackDetailed(params: {
+  title: string;
+  artist: string;
+  genre: string;
+  moods: string[];
+  is_ai_generated?: boolean;
+  ai_tool?: string;
+  ai_prompt?: string;
+  duration_sec?: number;
+  audio_key?: string | null;
+  video_key?: string | null;
+  thumbnail_key?: string | null;
+  lyrics?: string[];
+  inspired_by_track_id?: string | null;
+  audio_sha256?: string | null;
+  rights_attested?: boolean;
+}): Promise<CreateTrackResult> {
+  const token = getAuthToken();
+  const { signal, cleanup } = mergeAbortSignals(undefined, DEFAULT_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_BASE}/tracks`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(params),
+      signal,
+    });
+    if (res.status === 401 && token) {
+      notifyUnauthorized();
+      return { ok: false, status: 401, error: '세션이 만료되었습니다. 다시 로그인해 주세요.' };
+    }
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body?.error) msg = body.error;
+      } catch {
+        // ignore
+      }
+      return { ok: false, status: res.status, error: msg };
+    }
+    const track = (await res.json()) as Record<string, unknown>;
+    return { ok: true, track };
+  } catch {
+    return { ok: false, status: 0, error: '네트워크 오류로 트랙을 등록하지 못했습니다.' };
+  } finally {
+    cleanup();
+  }
+}
+
 export async function apiCreateTrack(params: {
   title: string;
   artist: string;
@@ -378,10 +434,22 @@ export async function apiCreateTrack(params: {
   inspired_by_track_id?: string | null;
   audio_sha256?: string | null;
 }): Promise<Record<string, unknown> | null> {
-  return apiFetch<Record<string, unknown>>('/tracks', {
-    method: 'POST',
-    body: JSON.stringify(params),
-  });
+  const res = await apiCreateTrackDetailed(params);
+  return res.ok ? res.track : null;
+}
+
+export async function apiAppealTrack(
+  trackId: string,
+  appealNote: string
+): Promise<{ ok: boolean; track?: ApiTrackRow } | null> {
+  if (!getAuthToken()) return null;
+  return apiFetch<{ ok: boolean; track?: ApiTrackRow }>(
+    `/tracks/${encodeURIComponent(trackId)}/appeal`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ appeal_note: appealNote }),
+    }
+  );
 }
 
 export async function apiGetPlaybackUrls(
@@ -779,11 +847,12 @@ export async function apiAdminModerateTrack(
   adminKey: string,
   trackId: string,
   status: 'approved' | 'rejected' | 'pending',
-  note?: string
+  note?: string,
+  copyrightBlocked?: boolean
 ): Promise<AdminApiResult<{ ok: boolean; track: ApiAdminTrack }>> {
   return adminFetch(adminKey, `/admin/tracks/${encodeURIComponent(trackId)}/moderation`, {
     method: 'PATCH',
-    body: JSON.stringify({ status, note }),
+    body: JSON.stringify({ status, note, copyright_blocked: copyrightBlocked }),
   });
 }
 

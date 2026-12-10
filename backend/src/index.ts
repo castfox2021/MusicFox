@@ -46,6 +46,7 @@ import {
 } from './googlePlay.js';
 import {
   buildMediaKey,
+  computeStoredMediaSha256,
   createPresignedUploadUrl,
   createSignedPlaybackUrl,
   ensureLocalDirForKey,
@@ -373,21 +374,32 @@ app.get('/api/admin/tracks', requireModerator, async (req, res) => {
 });
 
 app.patch('/api/admin/tracks/:trackId/moderation', requireModerator, async (req, res) => {
-  const { status, note } = req.body ?? {};
+  const { status, note, copyright_blocked } = req.body ?? {};
   if (status !== 'approved' && status !== 'rejected' && status !== 'pending') {
     res.status(400).json({ error: 'status must be approved, rejected, or pending' });
     return;
   }
   const noteText = typeof note === 'string' ? note.trim().slice(0, 500) : '';
+  const isCopyrightBlocked = status === 'rejected' && copyright_blocked === true;
   try {
     const result = await pool.query(
       `UPDATE tracks
        SET moderation_status = $2,
            moderation_note = $3,
-           reviewed_at = CASE WHEN $2 = 'pending' THEN NULL ELSE NOW() END
+           reviewed_at = CASE WHEN $2 = 'pending' THEN NULL ELSE NOW() END,
+           copyright_status = CASE
+             WHEN $2 = 'approved' THEN 'clear'
+             WHEN $4::boolean THEN 'blocked'
+             ELSE copyright_status
+           END,
+           copyright_note = CASE
+             WHEN $2 = 'approved' THEN ''
+             WHEN $4::boolean THEN CASE WHEN $3 <> '' THEN $3 ELSE '저작권 침해 또는 권리자 요청으로 차단됨' END
+             ELSE copyright_note
+           END
        WHERE id::text = $1
        RETURNING *`,
-      [req.params.trackId, status, noteText]
+      [req.params.trackId, status, noteText, isCopyrightBlocked]
     );
     if (!result.rows[0]) {
       res.status(404).json({ error: 'Track not found' });
@@ -484,7 +496,41 @@ app.get('/api/health', async (_req, res) => {
 });
 
 // --- Auth Routes ---
-app.post('/api/auth/register', async (req, res) => {
+const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function createAuthRateLimiter(maxRequests: number, windowMs: number) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const key = `${req.path}:${ip}`;
+    const now = Date.now();
+    const existing = authRateBuckets.get(key);
+    if (!existing || now > existing.resetAt) {
+      authRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      if (authRateBuckets.size > 5000) {
+        for (const [k, v] of authRateBuckets.entries()) {
+          if (now > v.resetAt) authRateBuckets.delete(k);
+        }
+      }
+      next();
+      return;
+    }
+    if (existing.count >= maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.',
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+
+const authLoginLimiter = createAuthRateLimiter(12, 60_000);
+const authCodeLimiter = createAuthRateLimiter(6, 5 * 60_000);
+
+app.post('/api/auth/register', authLoginLimiter, async (req, res) => {
   const { email, password, display_name } = req.body ?? {};
   if (!email || !password || String(password).length < 6) {
     res.status(400).json({ error: 'Valid email and password (min 6 chars) required' });
@@ -511,7 +557,7 @@ app.post('/api/auth/register', async (req, res) => {
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authLoginLimiter, async (req, res) => {
   const { email, password } = req.body ?? {};
   if (!email || !password) {
     res.status(400).json({ error: 'Email and password required' });
@@ -519,7 +565,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
   try {
     const result = await pool.query(
-      `SELECT id, email, password_hash, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won, email_verified, role
+      `SELECT id, email, password_hash, display_name, avatar_url, membership_tier, fox_points, ad_views_count, creator_earnings_won, email_verified, role, token_version
        FROM users WHERE email = $1`,
       [String(email).toLowerCase().trim()]
     );
@@ -537,15 +583,19 @@ app.post('/api/auth/login', async (req, res) => {
       res.status(401).json({ error: 'Invalid credentials' });
       return;
     }
-    const { password_hash: _ignored, ...user } = row;
-    const token = signAuthToken({ userId: user.id, email: user.email });
+    const { password_hash: _ignored, token_version: tokenVersion, ...user } = row;
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      tokenVersion: Number(tokenVersion ?? 1),
+    });
     res.json({ token, user });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
 });
 
-app.post('/api/auth/request-email-verification', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/auth/request-email-verification', authCodeLimiter, requireAuth, async (req: AuthedRequest, res) => {
   try {
     const userRes = await pool.query(
       'SELECT id, email, email_verified FROM users WHERE id = $1',
@@ -585,7 +635,7 @@ app.post('/api/auth/request-email-verification', requireAuth, async (req: Authed
   }
 });
 
-app.post('/api/auth/verify-email', requireAuth, async (req: AuthedRequest, res) => {
+app.post('/api/auth/verify-email', authCodeLimiter, requireAuth, async (req: AuthedRequest, res) => {
   const code = String(req.body?.code ?? '').trim();
   if (!code) {
     res.status(400).json({ error: 'Verification code is required' });
@@ -637,7 +687,7 @@ app.post('/api/auth/verify-email', requireAuth, async (req: AuthedRequest, res) 
   }
 });
 
-app.post('/api/auth/forgot-password', async (req, res) => {
+app.post('/api/auth/forgot-password', authCodeLimiter, async (req, res) => {
   const email = String(req.body?.email ?? '').toLowerCase().trim();
   if (!email || !email.includes('@')) {
     res.status(400).json({ error: 'Valid email is required' });
@@ -679,7 +729,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
+app.post('/api/auth/reset-password', authCodeLimiter, async (req, res) => {
   const email = String(req.body?.email ?? '').toLowerCase().trim();
   const code = String(req.body?.code ?? '').trim();
   const newPassword = String(req.body?.new_password ?? '');
@@ -721,7 +771,10 @@ app.post('/api/auth/reset-password', async (req, res) => {
     }
 
     const hash = await bcrypt.hash(newPassword, 10);
-    await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, hash]);
+    await client.query(
+      'UPDATE users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1',
+      [user.id, hash]
+    );
     await client.query('UPDATE auth_action_tokens SET used_at = NOW() WHERE id = $1', [matched.id]);
     await client.query('COMMIT');
     res.json({ ok: true });
@@ -1061,7 +1114,7 @@ app.get('/api/media/play-url/:trackId', optionalAuth, async (req: AuthedRequest,
   }
 });
 
-app.get('/api/media/stream', (req, res) => {
+app.get('/api/media/stream', optionalAuth, async (req: AuthedRequest, res) => {
   const key = String(req.query.key ?? '');
   const exp = Number(req.query.exp ?? 0);
   const sig = String(req.query.sig ?? '');
@@ -1072,6 +1125,25 @@ app.get('/api/media/stream', (req, res) => {
   }
 
   try {
+    const trkRes = await pool.query(
+      `SELECT creator_user_id, moderation_status, copyright_status
+       FROM tracks
+       WHERE audio_key = $1 OR video_key = $1 OR thumbnail_key = $1
+       LIMIT 1`,
+      [key]
+    );
+    const trk = trkRes.rows[0];
+    if (trk && (trk.moderation_status !== 'approved' || trk.copyright_status === 'blocked')) {
+      const isOwner = Boolean(req.userId && trk.creator_user_id && String(trk.creator_user_id) === req.userId);
+      const hasAdminKey = hasValidAdminKey(req).valid;
+      const actor = !hasAdminKey && req.userId ? await getBearerUserRole(req).catch(() => null) : null;
+      const isReviewer = hasAdminKey || actor?.role === 'moderator' || actor?.role === 'admin';
+      if (!isOwner && !isReviewer) {
+        res.status(403).json({ error: 'This media is no longer available' });
+        return;
+      }
+    }
+
     const filePath = resolveSafeLocalPath(key);
     if (!fs.existsSync(filePath)) {
       res.status(404).json({ error: 'Media file not found' });
@@ -1499,16 +1571,23 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       inspired_by_track_id,
       duration_sec,
       audio_sha256,
+      rights_attested,
     } = req.body ?? {};
     if (!title || !artist || !genre) {
       res.status(400).json({ error: 'title, artist, genre are required' });
       return;
     }
 
-    const normalizedSha256 =
+    const clientSha256 =
       typeof audio_sha256 === 'string' && /^[a-f0-9]{64}$/i.test(audio_sha256.trim())
         ? audio_sha256.trim().toLowerCase()
         : null;
+    const serverSha256 =
+      typeof audio_key === 'string' && audio_key
+        ? await computeStoredMediaSha256(audio_key)
+        : null;
+    const effectiveSha256 = serverSha256 ?? clientSha256;
+    const isRightsAttested = rights_attested === true;
 
     const parsedDuration = Number(duration_sec);
     const durationSec =
@@ -1533,13 +1612,13 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       let copyrightStatus: 'clear' | 'review_required' = 'clear';
       let copyrightNote = '';
 
-      if (normalizedSha256) {
+      if (effectiveSha256) {
         const dupRes = await pool.query(
           `SELECT id, moderation_status, copyright_status
            FROM tracks
            WHERE audio_sha256 = $1
            LIMIT 5`,
-          [normalizedSha256]
+          [effectiveSha256]
         );
         const hasBlocked = dupRes.rows.some(
           (r) => r.moderation_status === 'rejected' || r.copyright_status === 'blocked'
@@ -1557,8 +1636,8 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
       }
 
       const result = await pool.query(
-        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec, moderation_status, audio_sha256, copyright_status, copyright_note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'pending', $19, $20, $21)
+        `INSERT INTO tracks (creator_user_id, title, artist, album, genre, moods, is_ai_generated, ai_tool, ai_prompt, audio_url, audio_key, video_key, thumbnail_key, thumbnail_url, lyrics, media_type, inspired_by_track_id, duration_sec, moderation_status, audio_sha256, copyright_status, copyright_note, rights_attested, rights_attested_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'pending', $19, $20, $21, $22, CASE WHEN $22 THEN NOW() ELSE NULL END)
          RETURNING *`,
         [
           req.userId,
@@ -1579,9 +1658,10 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
           mediaType,
           inspired_by_track_id ?? null,
           durationSec,
-          normalizedSha256,
+          effectiveSha256,
           copyrightStatus,
           copyrightNote,
+          isRightsAttested,
         ]
       );
       const created = result.rows[0];
@@ -1593,6 +1673,42 @@ app.post('/api/tracks', requireAuth, async (req: AuthedRequest, res) => {
         created.thumbnail_url = signed.url;
       }
       res.status(201).json(created);
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
+app.post('/api/tracks/:trackId/appeal', requireAuth, async (req: AuthedRequest, res) => {
+  const appealNote = String(req.body?.appeal_note ?? '').trim().slice(0, 500);
+  if (!appealNote) {
+    res.status(400).json({ error: 'appeal_note is required' });
+    return;
+  }
+  try {
+    const existing = await pool.query(
+      'SELECT id, creator_user_id, moderation_status FROM tracks WHERE id::text = $1',
+      [req.params.trackId]
+    );
+    const track = existing.rows[0];
+    if (!track || String(track.creator_user_id) !== req.userId) {
+      res.status(404).json({ error: 'Track not found' });
+      return;
+    }
+    if (track.moderation_status !== 'rejected') {
+      res.status(409).json({ error: 'Only rejected tracks can be appealed' });
+      return;
+    }
+    const updated = await pool.query(
+      `UPDATE tracks
+       SET moderation_status = 'pending',
+           copyright_status = 'review_required',
+           copyright_note = $2,
+           reviewed_at = NULL
+       WHERE id::text = $1
+       RETURNING *`,
+      [req.params.trackId, `[이의 제기] ${appealNote}`]
+    );
+    res.json({ ok: true, track: updated.rows[0] });
   } catch (err) {
     res.status(500).json({ error: String(err) });
   }
@@ -1766,47 +1882,62 @@ app.post('/api/tracks/:trackId/play', optionalAuth, async (req: AuthedRequest, r
     let creatorCreditedWon = 0;
 
     if (userId && listenedSec >= 30 && !isMuted && !withinCooldown && sessionUnused) {
-      const trkRes = await client.query(
-        `UPDATE tracks
-         SET plays_count = plays_count + 1,
-             earnings_won = earnings_won + $2
-         WHERE id::text = $1
-         RETURNING creator_user_id, title, inspired_by_track_id`,
-        [req.params.trackId, DAY1_PLAY_REWARD_WON]
+      const trkCheck = await client.query(
+        `SELECT creator_user_id, title, inspired_by_track_id, moderation_status, monetized
+         FROM tracks
+         WHERE id::text = $1`,
+        [req.params.trackId]
       );
-      const creatorId = trkRes.rows[0]?.creator_user_id;
-      const trackTitle = trkRes.rows[0]?.title ?? 'AI 트랙';
-      const inspiredById = trkRes.rows[0]?.inspired_by_track_id;
-      if (creatorId) {
-        creatorCreditedWon = DAY1_PLAY_REWARD_WON;
-        await client.query(
-          `UPDATE users SET creator_earnings_won = creator_earnings_won + $2 WHERE id = $1`,
-          [creatorId, DAY1_PLAY_REWARD_WON]
-        );
-        await client.query(
-          `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
-           VALUES ($1, 'creator_day1_play', $2, $3)`,
-          [creatorId, DAY1_PLAY_REWARD_WON, `"${trackTitle}" Day-1 완청 수익 (+₩${DAY1_PLAY_REWARD_WON})`]
-        );
-      }
+      const trackRow = trkCheck.rows[0];
+      if (trackRow && trackRow.moderation_status === 'approved') {
+        const isSelfPlay =
+          Boolean(trackRow.creator_user_id) && String(trackRow.creator_user_id) === userId;
+        const canMonetize = Boolean(trackRow.monetized) && !isSelfPlay;
+        const rewardWon = canMonetize ? DAY1_PLAY_REWARD_WON : 0;
 
-      // Prompt-to-Earn: 10% secondary royalty (+2 won) to original prompt creator
-      if (inspiredById) {
-        const origRes = await client.query(
-          `SELECT creator_user_id, title FROM tracks WHERE id::text = $1`,
-          [inspiredById]
+        await client.query(
+          `UPDATE tracks
+           SET plays_count = plays_count + 1,
+               earnings_won = earnings_won + $2
+           WHERE id::text = $1`,
+          [req.params.trackId, rewardWon]
         );
-        const origCreatorId = origRes.rows[0]?.creator_user_id;
-        if (origCreatorId) {
+
+        const creatorId = trackRow.creator_user_id;
+        const trackTitle = trackRow.title ?? 'AI 트랙';
+        const inspiredById = trackRow.inspired_by_track_id;
+
+        if (canMonetize && creatorId) {
+          creatorCreditedWon = DAY1_PLAY_REWARD_WON;
           await client.query(
-            `UPDATE users SET creator_earnings_won = creator_earnings_won + 2 WHERE id = $1`,
-            [origCreatorId]
+            `UPDATE users SET creator_earnings_won = creator_earnings_won + $2 WHERE id = $1`,
+            [creatorId, DAY1_PLAY_REWARD_WON]
           );
           await client.query(
             `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
-             VALUES ($1, 'creator_prompt_royalty', 2, $2)`,
-            [origCreatorId, `"${trackTitle}" 프롬프트 로열티 10% (+₩2)`]
+             VALUES ($1, 'creator_day1_play', $2, $3)`,
+            [creatorId, DAY1_PLAY_REWARD_WON, `"${trackTitle}" Day-1 완청 수익 (+₩${DAY1_PLAY_REWARD_WON})`]
           );
+        }
+
+        // Prompt-to-Earn: 10% secondary royalty (+2 won) to original prompt creator (no self-royalty)
+        if (canMonetize && inspiredById) {
+          const origRes = await client.query(
+            `SELECT creator_user_id, title FROM tracks WHERE id::text = $1 AND moderation_status = 'approved'`,
+            [inspiredById]
+          );
+          const origCreatorId = origRes.rows[0]?.creator_user_id;
+          if (origCreatorId && String(origCreatorId) !== userId) {
+            await client.query(
+              `UPDATE users SET creator_earnings_won = creator_earnings_won + 2 WHERE id = $1`,
+              [origCreatorId]
+            );
+            await client.query(
+              `INSERT INTO reward_ledger (user_id, kind, amount_fp_or_won, description)
+               VALUES ($1, 'creator_prompt_royalty', 2, $2)`,
+              [origCreatorId, `"${trackTitle}" 프롬프트 로열티 10% (+₩2)`]
+            );
+          }
         }
       }
     }

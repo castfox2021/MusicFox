@@ -10,6 +10,7 @@ export interface UploadedMediaResult {
   key: string | null;
   previewUrl: string;
   mode: 'r2' | 'local' | 'browser-blob';
+  failed?: boolean;
 }
 
 function defaultContentType(mediaKind: 'audio' | 'video' | 'thumbnail'): string {
@@ -64,7 +65,7 @@ export async function uploadMediaFile(
     );
 
     if (!presignRes.ok) {
-      return { key: null, previewUrl: blobUrl, mode: 'browser-blob' };
+      return { key: null, previewUrl: blobUrl, mode: 'browser-blob', failed: true };
     }
 
     const { uploadUrl, key, mode } = (await presignRes.json()) as {
@@ -86,11 +87,11 @@ export async function uploadMediaFile(
     );
 
     if (!putRes.ok) {
-      return { key: null, previewUrl: blobUrl, mode: 'browser-blob' };
+      return { key: null, previewUrl: blobUrl, mode: 'browser-blob', failed: true };
     }
 
-    return { key, previewUrl: blobUrl, mode };
+    return { key, previewUrl: blobUrl, mode, failed: false };
   } catch {
-    return { key: null, previewUrl: blobUrl, mode: 'browser-blob' };
+    return { key: null, previewUrl: blobUrl, mode: 'browser-blob', failed: true };
   }
 }

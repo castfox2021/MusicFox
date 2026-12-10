@@ -4,6 +4,7 @@ import type { MoodFilter, Track } from '../types/music';
 import { ALBUMS, ARTISTS, MOOD_FILTERS } from '../data/catalog';
 import { resolveAlbumId, resolveArtistId } from '../utils/catalog';
 import { uploadMediaFile } from '../services/mediaUpload';
+import { getAuthToken } from '../services/api';
 import { inspectAudioFile, type AudioInspectionResult } from '../utils/audioInspection';
 
 function detectMediaDuration(file: File, kind: 'audio' | 'video'): Promise<number | null> {
@@ -91,7 +92,7 @@ interface UploadAiTrackModalProps {
   defaultArtist: string;
   inspiredByTrack?: Track | null;
   onClose: () => void;
-  onUploadTrack: (track: Track) => void;
+  onUploadTrack: (track: Track) => Promise<boolean> | boolean;
 }
 
 const AI_TOOLS = ['Suno v4', 'Udio 1.5', 'MusicGen', 'Stable Audio', '직접 작곡 + AI'];
@@ -264,6 +265,8 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     }
 
     setUploading(true);
+    setFileError(null);
+    const isAuthenticated = Boolean(getAuthToken());
     let audioUrl: string | undefined;
     let videoUrl: string | undefined;
     let thumbnailUrl: string | undefined;
@@ -273,16 +276,31 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
     try {
       if (audioFile) {
         const res = await uploadMediaFile(audioFile, 'audio');
+        if (isAuthenticated && (res.failed || !res.key)) {
+          URL.revokeObjectURL(res.previewUrl);
+          setFileError('오디오 파일 서버 업로드에 실패했습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.');
+          return;
+        }
         audioUrl = res.previewUrl;
         audioKey = res.key;
       }
       if (videoFile) {
         const res = await uploadMediaFile(videoFile, 'video');
+        if (isAuthenticated && (res.failed || !res.key)) {
+          URL.revokeObjectURL(res.previewUrl);
+          setFileError('비디오 파일 서버 업로드에 실패했습니다. 네트워크 상태를 확인한 뒤 다시 시도해 주세요.');
+          return;
+        }
         videoUrl = res.previewUrl;
         videoKey = res.key;
       }
       if (thumbnailFile) {
         const res = await uploadMediaFile(thumbnailFile, 'thumbnail');
+        if (isAuthenticated && (res.failed || !res.key)) {
+          URL.revokeObjectURL(res.previewUrl);
+          setFileError('썸네일 이미지 업로드에 실패했습니다. 다시 시도해 주세요.');
+          return;
+        }
         thumbnailUrl = res.previewUrl;
         thumbnailKey = res.key;
       }
@@ -351,7 +369,11 @@ export const UploadAiTrackModal: React.FC<UploadAiTrackModalProps> = ({
       adImpressions: 0,
     };
 
-    onUploadTrack(newTrack);
+    const ok = await onUploadTrack(newTrack);
+    if (!ok) {
+      setFileError('트랙 등록에 실패했습니다. 입력 내용을 확인한 뒤 다시 시도해 주세요.');
+      return;
+    }
     setTitle('');
     setAiPrompt('');
     setLyricsText('');

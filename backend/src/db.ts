@@ -25,6 +25,7 @@ export async function migrateSchema(): Promise<void> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ADD CONSTRAINT users_role_check
       CHECK (role IN ('user', 'moderator', 'admin'));
@@ -70,6 +71,8 @@ export async function migrateSchema(): Promise<void> {
     ALTER TABLE tracks ADD CONSTRAINT tracks_copyright_status_check
       CHECK (copyright_status IN ('clear', 'review_required', 'blocked'));
     ALTER TABLE tracks ADD COLUMN IF NOT EXISTS copyright_note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS rights_attested BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE tracks ADD COLUMN IF NOT EXISTS rights_attested_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS idx_tracks_audio_sha256 ON tracks (audio_sha256) WHERE audio_sha256 IS NOT NULL;
 
     CREATE TABLE IF NOT EXISTS comments (

@@ -8,7 +8,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const LOCAL_MEDIA_ROOT = path.resolve(__dirname, '..', 'media');
 
-export const PLAYBACK_TTL_SECONDS = 6 * 60 * 60; // 6 hours
+export const PLAYBACK_TTL_SECONDS = 30 * 60; // 30 minutes
 export const UPLOAD_TTL_SECONDS = 15 * 60; // 15 minutes
 
 const SIGNING_SECRET =
@@ -221,4 +221,37 @@ export async function saveAvatarBuffer(params: {
     fileName,
     avatarUrl: `${params.apiOrigin}/api/avatars/${encodeURIComponent(fileName)}`,
   };
+}
+
+export async function computeStoredMediaSha256(key: string): Promise<string | null> {
+  if (!key) return null;
+  try {
+    if (isR2Enabled()) {
+      const client = getR2Client();
+      const resp = await client.send(
+        new GetObjectCommand({
+          Bucket: getR2Bucket(),
+          Key: key,
+        })
+      );
+      if (!resp.Body) return null;
+      const hash = crypto.createHash('sha256');
+      for await (const chunk of resp.Body as AsyncIterable<Uint8Array>) {
+        hash.update(chunk);
+      }
+      return hash.digest('hex');
+    }
+
+    const filePath = resolveSafeLocalPath(key);
+    if (!fs.existsSync(filePath)) return null;
+    return await new Promise<string>((resolve, reject) => {
+      const hash = crypto.createHash('sha256');
+      const stream = fs.createReadStream(filePath);
+      stream.on('data', (chunk) => hash.update(chunk));
+      stream.on('end', () => resolve(hash.digest('hex')));
+      stream.on('error', reject);
+    });
+  } catch {
+    return null;
+  }
 }

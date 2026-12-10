@@ -4,8 +4,10 @@ import crypto from 'node:crypto';
 import { verifyWebhookHmac } from '../src/payments.js';
 import {
   signAdSessionToken,
+  signAuthToken,
   signPlaySessionToken,
   verifyAdSessionTokenDetails,
+  verifyAuthToken,
   verifyPlaySessionToken,
 } from '../src/auth.js';
 import { parseGooglePlaySubscriptionV2 } from '../src/googlePlay.js';
@@ -221,5 +223,17 @@ describe('Security & Storage Invariants', () => {
     assert.equal(timingSafeEqualHex(h1, hWrongPurpose), false);
     assert.equal(timingSafeEqualHex(h1, hWrongEmail), false);
     assert.equal(timingSafeEqualHex(h1, 'short'), false);
+  });
+
+  it('auth JWT preserves tokenVersion for password-reset invalidation', () => {
+    const token = signAuthToken({
+      userId: 'usr-1',
+      email: 'user@musicfox.live',
+      tokenVersion: 3,
+    });
+    const decoded = verifyAuthToken(token);
+    assert.ok(decoded);
+    assert.equal(decoded?.userId, 'usr-1');
+    assert.equal(decoded?.tokenVersion, 3);
   });
 });

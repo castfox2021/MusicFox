@@ -39,10 +39,11 @@ import { AdminModerationView } from './components/AdminModerationView';
 import { ReportModal } from './components/ReportModal';
 import {
   apiAddTrackToPlaylist,
+  apiAppealTrack,
   apiCompleteAd,
   apiStartAdSession,
   apiCreatePlaylist,
-  apiCreateTrack,
+  apiCreateTrackDetailed,
   apiDeleteAccount,
   apiFetchAdConfig,
   apiFetchLibrary,
@@ -989,9 +990,9 @@ export function App() {
     }
   };
 
-  const handleUploadAiTrack = async (newTrack: Track) => {
+  const handleUploadAiTrack = async (newTrack: Track): Promise<boolean> => {
     if (user.loggedIn && user.id) {
-      const created = await apiCreateTrack({
+      const res = await apiCreateTrackDetailed({
         title: newTrack.title,
         artist: newTrack.artist,
         genre: newTrack.genre,
@@ -1006,11 +1007,13 @@ export function App() {
         lyrics: newTrack.lyrics,
         inspired_by_track_id: newTrack.inspiredByTrackId ?? null,
         audio_sha256: newTrack.audioSha256 ?? null,
+        rights_attested: true,
       });
-      if (!created || !created.id) {
-        showToast('서버 트랙 등록에 실패했습니다. 로그인 상태를 확인해 주세요.');
-        return;
+      if (!res.ok || !res.track.id) {
+        showToast(res.ok ? '서버 트랙 등록에 실패했습니다.' : res.error);
+        return false;
       }
+      const created = res.track;
       const syncedTrack: Track = {
         ...newTrack,
         id: String(created.id),
@@ -1025,12 +1028,13 @@ export function App() {
       setTracks((prev) => [syncedTrack, ...prev]);
       playTrack(syncedTrack, [syncedTrack, ...tracks]);
       showToast(`"${syncedTrack.title}" 비공개 등록 완료! 관리자 검수 승인 후 공개됩니다.`);
-      return;
+      return true;
     }
 
     setTracks((prev) => [newTrack, ...prev]);
     playTrack(newTrack, [newTrack, ...tracks]);
     showToast(`"${newTrack.title}" (데모 세션) 업로드 완료! 실제 저장을 위해 로그인해 주세요.`);
+    return true;
   };
 
   const handleTipTrack = async (track: Track) => {
@@ -1501,6 +1505,21 @@ export function App() {
               onTriggerAdTest={() => triggerAd(true)}
               onRedeemPoints={handleRedeemPoints}
               onWithdrawCreator={handleWithdrawCreator}
+              onAppealTrack={async (track, appealNote) => {
+                const res = await apiAppealTrack(track.id, appealNote);
+                if (!res?.ok) {
+                  showToast('이의 제기 접수에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+                  return;
+                }
+                setTracks((prev) =>
+                  prev.map((t) =>
+                    t.id === track.id
+                      ? { ...t, moderationStatus: 'pending', moderationNote: null }
+                      : t
+                  )
+                );
+                showToast(`"${track.title}" 재검수 요청(반론 통지)이 접수되었습니다.`);
+              }}
             />
           ) : (
             <LibraryView
@@ -1676,6 +1695,11 @@ export function App() {
         onOfflineDemoLogin={(name) => {
           setUser((prev) => ({ ...prev, loggedIn: true, tier: 'free', name }));
           showToast(`${name}님(데모 세션)으로 로그인되었습니다.`);
+        }}
+        onOpenLegal={(kind) => {
+          setAdminPage(false);
+          setLegalPage(kind);
+          window.history.pushState({}, '', `/${kind}`);
         }}
       />
 

@@ -188,10 +188,11 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
 
   const handleModerateTrack = async (
     trackId: string,
-    status: 'approved' | 'rejected' | 'pending'
+    status: 'approved' | 'rejected' | 'pending',
+    copyrightBlocked = false
   ) => {
     const note = noteById[trackId]?.trim() || undefined;
-    const res = await apiAdminModerateTrack(adminKey, trackId, status, note);
+    const res = await apiAdminModerateTrack(adminKey, trackId, status, note, copyrightBlocked);
     if (!res.ok) {
       onNotify(`검수 처리 실패: ${res.error}`);
       return;
@@ -199,9 +200,11 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
     onNotify(
       status === 'approved'
         ? '트랙이 공개 승인되었습니다.'
-        : status === 'rejected'
-          ? '트랙이 반려(비공개) 처리되었습니다.'
-          : '트랙이 대기 상태로 변경되었습니다.'
+        : copyrightBlocked
+          ? '트랙이 저작권 차단(지문 블랙리스트 포함) 처리되었습니다.'
+          : status === 'rejected'
+            ? '트랙이 반려(비공개) 처리되었습니다.'
+            : '트랙이 대기 상태로 변경되었습니다.'
     );
     void loadTab(adminKey, 'tracks');
   };
@@ -477,6 +480,14 @@ export const AdminModerationView: React.FC<AdminModerationViewProps> = ({
                           >
                             <XCircle className="w-3.5 h-3.5" />
                             <span>반려</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleModerateTrack(t.id, 'rejected', true)}
+                            className="px-3 py-1.5 rounded-full bg-red-900/40 hover:bg-red-900/60 border border-red-500/40 text-red-200 text-xs font-semibold cursor-pointer"
+                            title="반려 및 동일 음원 해시 재업로드 차단"
+                          >
+                            저작권 차단
                           </button>
                         </div>
                       </div>

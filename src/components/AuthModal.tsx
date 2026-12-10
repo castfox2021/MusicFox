@@ -15,6 +15,7 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess: (user: ApiUser) => void;
   onOfflineDemoLogin: (displayName: string) => void;
+  onOpenLegal?: (kind: 'terms' | 'privacy' | 'copyright') => void;
 }
 
 declare global {
@@ -52,6 +53,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onSuccess,
   onOfflineDemoLogin,
+  onOpenLegal,
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [email, setEmail] = useState('');
@@ -426,6 +428,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span />
               )}
             </div>
+
+            {onOpenLegal && (mode === 'login' || mode === 'register') && (
+              <p className="text-[11px] text-[#888888] leading-relaxed pt-1">
+                계속 진행하면 MusicFox의{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenLegal('terms');
+                  }}
+                  className="text-white/80 hover:text-white underline cursor-pointer"
+                >
+                  이용약관
+                </button>
+                ,{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenLegal('privacy');
+                  }}
+                  className="text-white/80 hover:text-white underline cursor-pointer"
+                >
+                  개인정보처리방침
+                </button>{' '}
+                및{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenLegal('copyright');
+                  }}
+                  className="text-white/80 hover:text-white underline cursor-pointer"
+                >
+                  저작권 정책
+                </button>
+                에 동의하게 됩니다.
+              </p>
+            )}
           </form>
         </div>
       </div>

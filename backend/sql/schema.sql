@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
   creator_earnings_won INTEGER NOT NULL DEFAULT 0,
   email_verified BOOLEAN NOT NULL DEFAULT FALSE,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'moderator', 'admin')),
+  token_version INTEGER NOT NULL DEFAULT 1,
   trial_ends_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -56,6 +57,8 @@ CREATE TABLE IF NOT EXISTS tracks (
   audio_sha256 TEXT,
   copyright_status TEXT NOT NULL DEFAULT 'clear' CHECK (copyright_status IN ('clear', 'review_required', 'blocked')),
   copyright_note TEXT NOT NULL DEFAULT '',
+  rights_attested BOOLEAN NOT NULL DEFAULT FALSE,
+  rights_attested_at TIMESTAMPTZ,
   accent_color TEXT NOT NULL DEFAULT '#ff4e45',
   secondary_color TEXT NOT NULL DEFAULT '#2b1055',
   plays_count BIGINT NOT NULL DEFAULT 0,

@@ -17,6 +17,7 @@ interface CreatorStudioViewProps {
     account_number: string;
     account_holder: string;
   }) => void;
+  onAppealTrack?: (track: Track, note: string) => void;
 }
 
 export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
@@ -28,10 +29,13 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   onTriggerAdTest,
   onRedeemPoints,
   onWithdrawCreator,
+  onAppealTrack,
 }) => {
   const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
   const [payouts, setPayouts] = useState<ApiPayoutRequest[]>([]);
   const [withdrawModalOpen, setWithdrawModalOpen] = useState(false);
+  const [appealTarget, setAppealTarget] = useState<Track | null>(null);
+  const [appealNote, setAppealNote] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
@@ -288,6 +292,20 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                         track.moderationNote && (
                           <span className="text-red-300"> • 사유: {track.moderationNote}</span>
                         )}
+                      {track.uploadedByUser &&
+                        track.moderationStatus === 'rejected' &&
+                        onAppealTrack && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppealTarget(track);
+                              setAppealNote('');
+                            }}
+                            className="ml-2 text-[#3ea6ff] hover:underline font-semibold cursor-pointer"
+                          >
+                            이의 제기
+                          </button>
+                        )}
                     </div>
                   </div>
                 </div>
@@ -457,6 +475,50 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                 className="px-4 py-2 rounded-full bg-[#ff4e45] hover:opacity-90 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
               >
                 출금 신청 접수
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {appealTarget && onAppealTrack && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="저작권 · 검수 이의 제기"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#1a1a1a] border border-white/15 p-6 space-y-4">
+            <h3 className="text-lg font-bold text-white">반론 통지 / 재검수 요청</h3>
+            <p className="text-xs text-[#aaaaaa]">
+              대상 트랙: <span className="text-white font-semibold">{appealTarget.title}</span>
+            </p>
+            <textarea
+              rows={3}
+              maxLength={450}
+              value={appealNote}
+              onChange={(e) => setAppealNote(e.target.value)}
+              placeholder="정당한 라이선스 보유 또는 오탐지 사유를 구체적으로 입력해 주세요."
+              className="w-full px-3.5 py-2.5 rounded-lg bg-black/50 border border-white/15 text-xs text-white placeholder-[#777777]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAppealTarget(null)}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={!appealNote.trim()}
+                onClick={() => {
+                  onAppealTrack(appealTarget, appealNote.trim());
+                  setAppealTarget(null);
+                  setAppealNote('');
+                }}
+                className="px-4 py-2 rounded-full bg-[#ff4e45] hover:opacity-90 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+              >
+                재검수 요청 접수
               </button>
             </div>
           </div>
