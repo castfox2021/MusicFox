@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv, Receipt, Trash2 } from 'lucide-react';
-import type { Track, UserAccount } from '../types/music';
+import { Coins, Sparkles, Upload, Crown, TrendingUp, Play, Tv, Receipt, Trash2, Pencil } from 'lucide-react';
+import type { MoodFilter, Track, UserAccount } from '../types/music';
 import { Artwork } from './Artwork';
 import { apiFetchPayouts, apiGetLedger, type ApiLedgerItem, type ApiPayoutRequest } from '../services/api';
 
@@ -19,6 +19,10 @@ interface CreatorStudioViewProps {
   }) => void;
   onAppealTrack?: (track: Track, note: string) => void;
   onDeleteTrack?: (track: Track) => void;
+  onEditTrack?: (
+    track: Track,
+    updates: { title: string; genre: string; moods: MoodFilter[]; lyrics: string[]; aiPrompt?: string }
+  ) => void;
 }
 
 export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
@@ -32,6 +36,7 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   onWithdrawCreator,
   onAppealTrack,
   onDeleteTrack,
+  onEditTrack,
 }) => {
   const [ledger, setLedger] = useState<ApiLedgerItem[]>([]);
   const [payouts, setPayouts] = useState<ApiPayoutRequest[]>([]);
@@ -39,6 +44,12 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
   const [appealTarget, setAppealTarget] = useState<Track | null>(null);
   const [appealNote, setAppealNote] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Track | null>(null);
+  const [editTarget, setEditTarget] = useState<Track | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editGenre, setEditGenre] = useState('');
+  const [editMood, setEditMood] = useState<MoodFilter>('휴식');
+  const [editPrompt, setEditPrompt] = useState('');
+  const [editLyrics, setEditLyrics] = useState('');
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
@@ -322,6 +333,24 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                       광고 {(track.adImpressions ?? 0).toLocaleString()}회 노출
                     </div>
                   </div>
+                  {track.uploadedByUser && onEditTrack && (
+                    <button
+                      type="button"
+                      title="곡 정보 수정"
+                      aria-label={`${track.title} 수정`}
+                      onClick={() => {
+                        setEditTarget(track);
+                        setEditTitle(track.title);
+                        setEditGenre(track.genre);
+                        setEditMood(track.moods[0] ?? '휴식');
+                        setEditPrompt(track.aiPrompt ?? '');
+                        setEditLyrics(track.lyrics.join('\n'));
+                      }}
+                      className="p-2 rounded-full text-[#aaaaaa] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  )}
                   {track.uploadedByUser && onDeleteTrack && (
                     <button
                       type="button"
@@ -569,6 +598,102 @@ export const CreatorStudioView: React.FC<CreatorStudioViewProps> = ({
                 className="px-4 py-2 rounded-full bg-red-500 hover:bg-red-600 text-xs font-bold text-white cursor-pointer"
               >
                 삭제하기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {editTarget && onEditTrack && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="트랙 정보 수정"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-[#1a1a1a] border border-white/15 p-6 space-y-3.5">
+            <h3 className="text-lg font-bold text-white">곡 정보 수정</h3>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">곡 제목</label>
+              <input
+                type="text"
+                maxLength={120}
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs text-[#aaaaaa] mb-1">장르</label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={editGenre}
+                  onChange={(e) => setEditGenre(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[#aaaaaa] mb-1">분위기</label>
+                <select
+                  value={editMood}
+                  onChange={(e) => setEditMood(e.target.value as MoodFilter)}
+                  className="w-full px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+                >
+                  {(['휴식', '집중', '에너지', '운동', '출퇴근길', '새벽', '파티'] as const).map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">프롬프트 / 설명</label>
+              <input
+                type="text"
+                maxLength={450}
+                value={editPrompt}
+                onChange={(e) => setEditPrompt(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-[#aaaaaa] mb-1">가사 (줄바꿈 구분)</label>
+              <textarea
+                rows={3}
+                value={editLyrics}
+                onChange={(e) => setEditLyrics(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs text-white cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={!editTitle.trim()}
+                onClick={() => {
+                  onEditTrack(editTarget, {
+                    title: editTitle.trim(),
+                    genre: editGenre.trim() || editTarget.genre,
+                    moods: [editMood],
+                    lyrics: editLyrics
+                      .split('\n')
+                      .map((l) => l.trimEnd())
+                      .filter((l, i, arr) => l.length > 0 || i < arr.length - 1),
+                    aiPrompt: editPrompt.trim() || undefined,
+                  });
+                  setEditTarget(null);
+                }}
+                className="px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 disabled:opacity-40 cursor-pointer"
+              >
+                저장하기
               </button>
             </div>
           </div>

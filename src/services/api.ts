@@ -964,3 +964,24 @@ export async function apiDeleteTrack(
   if (!res) return { ok: false };
   return res;
 }
+
+export async function apiUpdateTrack(
+  trackId: string,
+  payload: {
+    title: string;
+    genre?: string;
+    moods?: string[];
+    lyrics?: string[];
+    ai_prompt?: string;
+  }
+): Promise<{ ok: boolean; track?: ApiTrackRow }> {
+  const res = await apiFetch<{ ok: boolean; track: ApiTrackRow }>(
+    `/tracks/${encodeURIComponent(trackId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (!res) return { ok: false };
+  return res;
+}

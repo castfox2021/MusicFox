@@ -63,6 +63,7 @@ import {
   apiSetSubscription,
   apiTipTrack,
   apiUpdateMembership,
+  apiUpdateTrack,
   apiWithdrawCreatorEarnings,
   getAuthToken,
   onUnauthorized,
@@ -1551,6 +1552,34 @@ export function App() {
                 setTracks((prev) => prev.filter((t) => t.id !== track.id));
                 setQueue((prev) => prev.filter((t) => t.id !== track.id));
                 showToast(`"${track.title}"이(가) 삭제되었습니다.`);
+              }}
+              onEditTrack={async (track, updates) => {
+                const res = await apiUpdateTrack(track.id, {
+                  title: updates.title,
+                  genre: updates.genre,
+                  moods: updates.moods,
+                  lyrics: updates.lyrics,
+                  ai_prompt: updates.aiPrompt,
+                });
+                if (!res.ok) {
+                  showToast('트랙 정보 수정에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+                  return;
+                }
+                const applyUpdates = (t: Track): Track =>
+                  t.id === track.id
+                    ? {
+                        ...t,
+                        title: updates.title,
+                        genre: updates.genre,
+                        moods: updates.moods,
+                        lyrics: updates.lyrics,
+                        aiPrompt: updates.aiPrompt ?? t.aiPrompt,
+                      }
+                    : t;
+                setTracks((prev) => prev.map(applyUpdates));
+                setQueue((prev) => prev.map(applyUpdates));
+                setCurrentTrack((prev) => applyUpdates(prev));
+                showToast(`"${updates.title}" 정보가 수정되었습니다.`);
               }}
             />
           ) : (

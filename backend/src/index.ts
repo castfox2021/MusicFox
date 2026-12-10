@@ -1750,6 +1750,55 @@ app.post('/api/tracks/:trackId/appeal', requireAuth, async (req: AuthedRequest, 
   }
 });
 
+app.patch('/api/tracks/:trackId', requireAuth, async (req: AuthedRequest, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
+  const genre = typeof req.body?.genre === 'string' ? req.body.genre.trim().slice(0, 60) : undefined;
+  const moods = Array.isArray(req.body?.moods)
+    ? req.body.moods.map((m: unknown) => String(m).trim()).filter(Boolean).slice(0, 5)
+    : undefined;
+  const lyrics = Array.isArray(req.body?.lyrics)
+    ? req.body.lyrics.map((l: unknown) => String(l)).slice(0, 200)
+    : undefined;
+  const aiPrompt =
+    typeof req.body?.ai_prompt === 'string'
+      ? req.body.ai_prompt.trim().slice(0, 500)
+      : undefined;
+
+  if (!title) {
+    res.status(400).json({ error: 'title is required' });
+    return;
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE tracks
+       SET title = $3,
+           genre = COALESCE($4, genre),
+           moods = COALESCE($5, moods),
+           lyrics = COALESCE($6, lyrics),
+           ai_prompt = COALESCE($7, ai_prompt)
+       WHERE id::text = $1 AND creator_user_id = $2
+       RETURNING *`,
+      [
+        req.params.trackId,
+        req.userId,
+        title,
+        genre || null,
+        moods && moods.length > 0 ? moods : null,
+        lyrics ?? null,
+        aiPrompt ?? null,
+      ]
+    );
+    if (result.rowCount === 0) {
+      res.status(404).json({ error: 'Track not found or not owned by user' });
+      return;
+    }
+    res.json({ ok: true, track: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 app.delete('/api/tracks/:trackId', requireAuth, async (req: AuthedRequest, res) => {
   try {
     const result = await pool.query(

@@ -37,7 +37,10 @@ export const SearchView: React.FC<SearchViewProps> = ({
   onClearSearch,
 }) => {
   const [filter, setFilter] = useState<SearchFilter>('전체');
-  const [serverTracks, setServerTracks] = useState<Track[]>([]);
+  const [serverResult, setServerResult] = useState<{ query: string; tracks: Track[] }>({
+    query: '',
+    tracks: [],
+  });
   const [recentQueries, setRecentQueries] = useState<string[]>([]);
 
   useEffect(() => {
@@ -46,7 +49,6 @@ export const SearchView: React.FC<SearchViewProps> = ({
 
   useEffect(() => {
     const trimmed = query.trim();
-    setServerTracks([]);
     if (!trimmed) {
       return;
     }
@@ -58,14 +60,19 @@ export const SearchView: React.FC<SearchViewProps> = ({
     );
     void apiSearchTracks(trimmed, { limit: 30 }).then((res) => {
       if (cancelled || !res) return;
-      setServerTracks(res.tracks.map((r) => mapApiTrackRow(r)));
+      setServerResult({
+        query: trimmed,
+        tracks: res.tracks.map((r) => mapApiTrackRow(r)),
+      });
     });
     return () => {
       cancelled = true;
     };
   }, [query]);
 
-  const q = query.trim().toLowerCase();
+  const trimmedQuery = query.trim();
+  const q = trimmedQuery.toLowerCase();
+  const serverTracks = serverResult.query === trimmedQuery ? serverResult.tracks : [];
   const serverIds = new Set(serverTracks.map((t) => t.id));
   const mergedTrackPool = React.useMemo(() => {
     const byId = new Map<string, Track>();
