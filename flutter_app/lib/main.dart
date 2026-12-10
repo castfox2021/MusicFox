@@ -753,6 +753,219 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
     }
   }
 
+  Future<void> _openEmailVerificationDialog() async {
+    final token = _authToken;
+    if (token == null || token.isEmpty) return;
+    final reqRes = await _api.requestEmailVerification(token);
+    if (!mounted) return;
+    if (reqRes == null || reqRes['ok'] != true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('인증 코드 발송에 실패했습니다. 잠시 후 다시 시도해 주세요.')),
+      );
+      return;
+    }
+    if (reqRes['already_verified'] == true) {
+      setState(() => _user = _user.copyWith(emailVerified: true));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('이미 이메일 인증이 완료된 계정입니다.')),
+      );
+      return;
+    }
+
+    final codeCtrl = TextEditingController();
+    final devCode = reqRes['dev_code']?.toString();
+    bool submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A1A),
+          title: const Text('이메일 인증', style: TextStyle(color: Colors.white, fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                devCode != null
+                    ? '인증 코드가 발급되었습니다 (개발 코드: $devCode)'
+                    : '이메일로 발송된 6자리 인증 코드를 입력해 주세요.',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: codeCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  hintText: '6자리 코드',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dCtx),
+              child: const Text('취소'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF4E45),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final code = codeCtrl.text.trim();
+                      if (code.isEmpty) return;
+                      setDState(() => submitting = true);
+                      final res = await _api.verifyEmail(token, code);
+                      if (!dCtx.mounted) return;
+                      if (res != null && res['ok'] == true) {
+                        setState(() => _user = _user.copyWith(emailVerified: true));
+                        Navigator.pop(dCtx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('이메일 인증이 완료되었습니다!')),
+                          );
+                        }
+                      } else {
+                        setDState(() => submitting = false);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('인증 코드가 올바르지 않거나 만료되었습니다.')),
+                          );
+                        }
+                      }
+                    },
+              child: Text(submitting ? '확인 중...' : '인증 확인'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPasswordResetDialog() async {
+    final emailCtrl = TextEditingController();
+    final codeCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    bool codeSent = false;
+    bool submitting = false;
+    String? info;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          backgroundColor: const Color(0xFF1A1A1A),
+          title: const Text('비밀번호 재설정', style: TextStyle(color: Colors.white, fontSize: 16)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: emailCtrl,
+                enabled: !codeSent,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: '가입 이메일',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (codeSent) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: codeCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: '6자리 재설정 코드',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: '새 비밀번호 (6자 이상)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              if (info != null) ...[
+                const SizedBox(height: 8),
+                Text(info!, style: const TextStyle(color: Colors.greenAccent, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dCtx),
+              child: const Text('취소'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF4E45),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final email = emailCtrl.text.trim();
+                      if (email.isEmpty) return;
+                      setDState(() => submitting = true);
+                      if (!codeSent) {
+                        final res = await _api.forgotPassword(email);
+                        if (!dCtx.mounted) return;
+                        setDState(() {
+                          submitting = false;
+                          if (res != null && res['ok'] == true) {
+                            codeSent = true;
+                            final devCode = res['dev_code']?.toString();
+                            info = devCode != null
+                                ? '재설정 코드 발급됨 (개발 코드: $devCode)'
+                                : '이메일로 6자리 재설정 코드를 발송했습니다.';
+                          } else {
+                            info = '요청에 실패했습니다. 이메일을 확인해 주세요.';
+                          }
+                        });
+                      } else {
+                        final ok = await _api.resetPassword(
+                          email: email,
+                          code: codeCtrl.text.trim(),
+                          newPassword: passCtrl.text,
+                        );
+                        if (!dCtx.mounted) return;
+                        if (ok) {
+                          Navigator.pop(dCtx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('비밀번호가 변경되었습니다.')),
+                            );
+                          }
+                        } else {
+                          setDState(() {
+                            submitting = false;
+                            info = '코드가 올바르지 않거나 비밀번호가 6자 미만입니다.';
+                          });
+                        }
+                      }
+                    },
+              child: Text(
+                submitting
+                    ? '처리 중...'
+                    : codeSent
+                        ? '비밀번호 변경'
+                        : '코드 받기',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _signInWithGoogle() async {
     try {
       final account = await GoogleSignIn(scopes: ['email', 'profile']).signIn();
@@ -1006,6 +1219,28 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                                   style: TextStyle(color: Colors.white60),
                                 ),
                               ),
+                            if (_user.emailVerified)
+                              const Chip(
+                                label: Text(
+                                  '이메일 인증됨',
+                                  style: TextStyle(fontSize: 11, color: Colors.greenAccent),
+                                ),
+                                backgroundColor: Color(0xFF1B3B2B),
+                                visualDensity: VisualDensity.compact,
+                              )
+                            else if (_authToken != null)
+                              TextButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _openEmailVerificationDialog();
+                                },
+                                icon: const Icon(Icons.mark_email_unread_outlined, size: 16),
+                                label: const Text('이메일 인증'),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ),
                           ],
                         ),
                       ],
@@ -1070,7 +1305,20 @@ class _MusicFoxHomePageState extends State<MusicFoxHomePage> {
                   label: const Text('Apple로 계속하기'),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _openPasswordResetDialog();
+                  },
+                  child: const Text(
+                    '이메일 계정의 비밀번호를 잊으셨나요?',
+                    style: TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
             ],
             Row(
               mainAxisAlignment: MainAxisAlignment.center,

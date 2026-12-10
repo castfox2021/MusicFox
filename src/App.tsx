@@ -1151,12 +1151,16 @@ export function App() {
     setReportTargetTrack(track);
   };
 
-  const handleSubmitReport = (track: Track, reason: string) => {
-    void apiReportContent({
+  const handleSubmitReport = async (track: Track, reason: string) => {
+    const res = await apiReportContent({
       targetType: 'track',
       targetId: track.id,
       reason,
     });
+    if (!res?.ok) {
+      showToast('신고 접수에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
     showToast(`"${track.title}" 신고가 접수되었습니다. 운영팀이 검토 후 조치합니다.`);
   };
 

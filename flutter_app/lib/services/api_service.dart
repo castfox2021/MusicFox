@@ -311,13 +311,13 @@ class MusicFoxApiService {
     return [];
   }
 
-  Future<void> reportContent({
+  Future<bool> reportContent({
     required String targetType,
     required String targetId,
     required String reason,
   }) async {
     try {
-      await http
+      final res = await http
           .post(
             Uri.parse('$baseUrl/reports'),
             headers: {'Content-Type': 'application/json'},
@@ -328,7 +328,10 @@ class MusicFoxApiService {
             }),
           )
           .timeout(const Duration(seconds: 8));
-    } catch (_) {}
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<Map<String, String?>?> getPlaybackUrls(String trackId) async {

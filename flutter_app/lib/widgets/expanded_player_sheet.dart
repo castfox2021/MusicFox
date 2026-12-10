@@ -403,14 +403,20 @@ class _ExpandedPlayerSheetState extends State<ExpandedPlayerSheet>
                             ),
                           );
                           if (confirmed == null) return;
-                          await _api.reportContent(
+                          final ok = await _api.reportContent(
                             targetType: 'track',
                             targetId: track.id,
                             reason: confirmed,
                           );
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('"${track.title}" 신고가 접수되었습니다.')),
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? '"${track.title}" 신고가 접수되었습니다.'
+                                    : '신고 접수에 실패했습니다. 네트워크 연결을 확인해 주세요.',
+                              ),
+                            ),
                           );
                         },
                       ),
