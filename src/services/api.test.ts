@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   apiAdminFetchPayouts,
+  apiCreateTrackDetailed,
   apiFetchAdConfig,
   apiFetchMe,
   apiFetchMyTracks,
@@ -206,5 +207,35 @@ describe('api client resilience', () => {
     });
     expect(reset?.ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns 409 copyright rejection message from apiCreateTrackDetailed', async () => {
+    setAuthToken('valid-jwt');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: '저작권 또는 운영정책 위반으로 차단된 음원 지문과 일치하여 업로드할 수 없습니다.',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+
+    const res = await apiCreateTrackDetailed({
+      title: 'Blocked Track',
+      artist: 'Fox',
+      genre: '신스팝',
+      moods: ['휴식'],
+      audio_sha256: 'a'.repeat(64),
+      rights_attested: true,
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.status).toBe(409);
+      expect(res.error).toContain('차단된 음원 지문');
+    }
   });
 });

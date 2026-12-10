@@ -61,3 +61,33 @@ export function mapApiTrackRow(
     adImpressions: Number(r.ad_impressions ?? 0),
   };
 }
+
+export function mergeRefreshedCatalogTracks(
+  prev: Track[],
+  approvedTracks: Track[],
+  seedIds: Set<string>,
+  options?: { pruneUnlisted?: boolean }
+): Track[] {
+  const approvedById = new Map(approvedTracks.map((m) => [m.id, m]));
+  const prune = options?.pruneUnlisted ?? true;
+  const updatedPrev = prev
+    .filter(
+      (t) =>
+        !prune ||
+        seedIds.has(t.id) ||
+        Boolean(t.uploadedByUser) ||
+        approvedById.has(t.id)
+    )
+    .map((t) => approvedById.get(t.id) ?? t);
+  const existingIds = new Set(updatedPrev.map((t) => t.id));
+  const newFromDb = approvedTracks.filter((m) => !existingIds.has(m.id));
+  return [...newFromDb, ...updatedPrev];
+}
+
+export function mergeMyTracks(prev: Track[], myTracks: Track[]): Track[] {
+  const byId = new Map(myTracks.map((m) => [m.id, m]));
+  const updatedPrev = prev.map((t) => byId.get(t.id) ?? t);
+  const existingIds = new Set(updatedPrev.map((t) => t.id));
+  const newMine = myTracks.filter((m) => !existingIds.has(m.id));
+  return [...newMine, ...updatedPrev];
+}

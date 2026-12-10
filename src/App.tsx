@@ -69,7 +69,11 @@ import {
 import { buildDynamicCatalog } from './utils/catalog';
 import { copyTextToClipboard } from './utils/clipboard';
 import { loadPlayerPrefs, savePlayerPrefs } from './utils/playerPrefs';
-import { mapApiTrackRow } from './utils/trackMapper';
+import {
+  mapApiTrackRow,
+  mergeMyTracks,
+  mergeRefreshedCatalogTracks,
+} from './utils/trackMapper';
 
 export function App() {
   const initialPrefsRef = useRef(loadPlayerPrefs());
@@ -251,13 +255,7 @@ export function App() {
     void apiFetchMyTracks().then((rows) => {
       if (!rows || rows.length === 0) return;
       const mapped = rows.map((r) => mapApiTrackRow(r, currentUserIdRef.current));
-      setTracks((prev) => {
-        const byId = new Map(mapped.map((m) => [m.id, m]));
-        const updatedPrev = prev.map((t) => byId.get(t.id) ?? t);
-        const existingIds = new Set(updatedPrev.map((t) => t.id));
-        const newMine = mapped.filter((m) => !existingIds.has(m.id));
-        return [...newMine, ...updatedPrev];
-      });
+      setTracks((prev) => mergeMyTracks(prev, mapped));
     });
   }, []);
 
@@ -270,25 +268,12 @@ export function App() {
       setHasMoreTracks(rows.length < page.total);
       if (rows.length === 0) return;
       const mapped = rows.map((r) => mapApiTrackRow(r, currentUserIdRef.current));
-      const approvedById = new Map(mapped.map((m) => [m.id, m]));
       const seedIds = new Set(TRACKS.map((t) => t.id));
 
-      setTracks((prev) => {
-        const updatedPrev = prev
-          .filter((t) => seedIds.has(t.id) || t.uploadedByUser || approvedById.has(t.id))
-          .map((t) => approvedById.get(t.id) ?? t);
-        const existingIds = new Set(updatedPrev.map((t) => t.id));
-        const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
-        return [...newFromDb, ...updatedPrev];
-      });
-      setQueue((prev) => {
-        const updatedPrev = prev
-          .filter((t) => seedIds.has(t.id) || approvedById.has(t.id))
-          .map((t) => approvedById.get(t.id) ?? t);
-        const existingIds = new Set(updatedPrev.map((t) => t.id));
-        const newFromDb = mapped.filter((m) => !existingIds.has(m.id));
-        return [...newFromDb, ...updatedPrev];
-      });
+      setTracks((prev) => mergeRefreshedCatalogTracks(prev, mapped, seedIds));
+      setQueue((prev) =>
+        mergeRefreshedCatalogTracks(prev, mapped, seedIds, { pruneUnlisted: true })
+      );
 
       const sharedId = initialSharedTrackIdRef.current;
       if (sharedId && !userSelectedTrackRef.current) {

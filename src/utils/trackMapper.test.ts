@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { mapApiTrackRow } from './trackMapper';
+import {
+  mapApiTrackRow,
+  mergeMyTracks,
+  mergeRefreshedCatalogTracks,
+} from './trackMapper';
 
 describe('mapApiTrackRow', () => {
   it('maps server track row and marks uploadedByUser when creator matches', () => {
@@ -51,5 +55,66 @@ describe('mapApiTrackRow', () => {
     expect(mapped.moderationStatus).toBe('approved');
     expect(mapped.durationSec).toBe(195);
     expect(mapped.moods).toEqual(['휴식']);
+  });
+
+  it('updates existing tracks and prunes unapproved tracks on catalog refresh', () => {
+    const seed = mapApiTrackRow({
+      id: 'trk-1',
+      title: 'Seed Track',
+      artist: 'Fox',
+      album: 'Album',
+      genre: '신스팝',
+      moods: ['휴식'],
+      duration_sec: 180,
+      is_ai_generated: true,
+    });
+    const revokingTrack = mapApiTrackRow({
+      id: 'db-revoked',
+      title: 'Now Rejected',
+      artist: 'Other',
+      album: 'Single',
+      genre: '신스팝',
+      moods: ['휴식'],
+      duration_sec: 180,
+      is_ai_generated: true,
+    });
+    const myPending = mapApiTrackRow(
+      {
+        id: 'db-mine',
+        creator_user_id: 'usr-1',
+        title: 'My Pending',
+        artist: 'Me',
+        album: 'Single',
+        genre: '신스팝',
+        moods: ['휴식'],
+        duration_sec: 180,
+        is_ai_generated: true,
+        moderation_status: 'pending',
+      },
+      'usr-1'
+    );
+    const updatedApproved = mapApiTrackRow({
+      id: 'db-approved',
+      title: 'Approved Title v2',
+      artist: 'Creator',
+      album: 'Single',
+      genre: '신스팝',
+      moods: ['휴식'],
+      duration_sec: 200,
+      is_ai_generated: true,
+    });
+    const prevApproved = { ...updatedApproved, title: 'Approved Title v1' };
+
+    const merged = mergeRefreshedCatalogTracks(
+      [prevApproved, revokingTrack, myPending, seed],
+      [updatedApproved],
+      new Set(['trk-1'])
+    );
+
+    expect(merged.map((t) => t.id)).toEqual(['db-approved', 'db-mine', 'trk-1']);
+    expect(merged[0].title).toBe('Approved Title v2');
+
+    const withMine = mergeMyTracks(merged, [{ ...myPending, moderationStatus: 'rejected' }]);
+    expect(withMine.find((t) => t.id === 'db-mine')?.moderationStatus).toBe('rejected');
   });
 });

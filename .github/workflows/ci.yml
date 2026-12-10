@@ -30,3 +30,28 @@ jobs:
       - name: Flutter pub get & analyze
         working-directory: flutter_app
         run: flutter pub get && flutter analyze --no-fatal-infos
+
+  deploy-production:
+    needs: [web-and-backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to production server via SSH
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_APP_DIR: ${{ secrets.PROD_APP_DIR }}
+        run: |
+          if [ -z "$PROD_HOST" ] || [ -z "$PROD_USER" ] || [ -z "$PROD_SSH_KEY" ]; then
+            echo "Production SSH secrets (PROD_HOST, PROD_USER, PROD_SSH_KEY) are not configured; skipping deploy."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/prod_key
+          chmod 600 ~/.ssh/prod_key
+          SSH_PORT="${PROD_PORT:-22}"
+          APP_DIR="${PROD_APP_DIR:-~/MusicFox}"
+          ssh -i ~/.ssh/prod_key -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new "$PROD_USER@$PROD_HOST" \
+            "cd $APP_DIR && git pull origin main && docker compose -f docker-compose.prod.yml up -d --build"
