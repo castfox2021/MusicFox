@@ -630,6 +630,7 @@ export function App() {
   };
 
   const playTrack = (track: Track, newQueue?: Track[]) => {
+    audioEngine.unlockFromGesture();
     userSelectedTrackRef.current = true;
     const reqId = ++playRequestIdRef.current;
     if (newQueue && newQueue.length > 0) {
@@ -682,6 +683,7 @@ export function App() {
   };
 
   const togglePlay = () => {
+    audioEngine.unlockFromGesture();
     if (isPlaying) {
       setIsPlaying(false);
       audioEngine.pause();

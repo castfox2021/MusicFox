@@ -1,5 +1,9 @@
 import type { Track } from '../types/music';
 
+// 10ms silent WAV data URI to unlock HTMLAudioElement synchronously inside iOS Safari user gestures
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
@@ -16,7 +20,8 @@ class MusicFoxAudioEngine {
   private muted = false;
   private noiseBuffer: AudioBuffer | null = null;
   private htmlAudio: HTMLAudioElement | null = null;
-  private htmlAudioAbort: AbortController | null = null;
+  private htmlAudioUnlocked = false;
+  private htmlAudioSrcActive = false;
   private onTimeUpdateCb?: (sec: number) => void;
   private onDurationChangeCb?: (sec: number) => void;
   private onEndedCb?: () => void;
@@ -35,7 +40,7 @@ class MusicFoxAudioEngine {
   }
 
   public hasHtmlAudio(): boolean {
-    return this.htmlAudio !== null;
+    return this.htmlAudio !== null && this.htmlAudioSrcActive;
   }
 
   public async promptCast(): Promise<'opened' | 'no-media' | 'unsupported'> {
@@ -54,6 +59,13 @@ class MusicFoxAudioEngine {
 
   private ensureContext() {
     try {
+      const navWithSession = navigator as unknown as {
+        audioSession?: { type: string };
+      };
+      if (navWithSession.audioSession && navWithSession.audioSession.type !== 'playback') {
+        navWithSession.audioSession.type = 'playback';
+      }
+
       if (!this.ctx) {
         const AudioCtx =
           window.AudioContext ||
@@ -67,16 +79,99 @@ class MusicFoxAudioEngine {
 
         this.masterGain.connect(this.analyser);
         this.analyser.connect(this.ctx.destination);
+        this.masterGain.gain.value = this.muted ? 0 : this.volume * 0.45;
         this.applyVolume();
         this.createNoiseBuffer();
       }
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state !== 'running') {
         void this.ctx.resume().catch(() => {
           // ignore autoplay resume restriction until user gesture
         });
       }
     } catch {
       // ignore AudioContext initialization failures in restricted environments
+    }
+  }
+
+  private ensureHtmlAudioElement(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (this.htmlAudio) return this.htmlAudio;
+
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', '');
+    audio.volume = this.muted ? 0 : this.volume;
+
+    audio.addEventListener('timeupdate', () => {
+      if (this.htmlAudio === audio && this.htmlAudioSrcActive) {
+        this.onTimeUpdateCb?.(Math.floor(audio.currentTime));
+      }
+    });
+    audio.addEventListener('durationchange', () => {
+      if (
+        this.htmlAudio === audio &&
+        this.htmlAudioSrcActive &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0
+      ) {
+        this.onDurationChangeCb?.(Math.round(audio.duration));
+      }
+    });
+    audio.addEventListener('ended', () => {
+      if (this.htmlAudio === audio && this.htmlAudioSrcActive) {
+        this.isPlaying = false;
+        this.onEndedCb?.();
+      }
+    });
+    audio.addEventListener('error', () => {
+      if (this.htmlAudio === audio && this.htmlAudioSrcActive) {
+        this.isPlaying = false;
+        this.onErrorCb?.();
+      }
+    });
+
+    this.htmlAudio = audio;
+    return audio;
+  }
+
+  /**
+   * Must be called synchronously inside a user gesture (click / touchend) on iOS Safari
+   * so both WebAudio AudioContext and the persistent HTMLAudioElement are unlocked
+   * before any async URL fetch completes.
+   */
+  public unlockFromGesture() {
+    this.ensureContext();
+    if (this.ctx) {
+      try {
+        if (this.ctx.state !== 'running') {
+          void this.ctx.resume().catch(() => {});
+        }
+        const silentBuf = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(this.ctx.destination);
+        src.start(0);
+      } catch {
+        // ignore WebAudio unlock error
+      }
+    }
+
+    if (!this.htmlAudioUnlocked) {
+      const audio = this.ensureHtmlAudioElement();
+      if (audio && !this.htmlAudioSrcActive) {
+        this.htmlAudioUnlocked = true;
+        audio.src = SILENT_WAV_DATA_URI;
+        void audio.play().then(
+          () => {
+            if (!this.htmlAudioSrcActive) {
+              audio.pause();
+            }
+          },
+          () => {
+            this.htmlAudioUnlocked = false;
+          }
+        );
+      }
     }
   }
 
@@ -120,60 +215,16 @@ class MusicFoxAudioEngine {
 
     const mediaSrc = track.audioUrl || track.videoUrl;
     if (mediaSrc) {
-      const audio = new Audio(mediaSrc);
-      const listenerController = new AbortController();
-      const { signal } = listenerController;
-      audio.preload = 'auto';
+      const audio = this.ensureHtmlAudioElement();
+      if (!audio) return;
+      this.htmlAudioSrcActive = true;
+      this.htmlAudioUnlocked = true;
       audio.volume = this.muted ? 0 : this.volume;
-
-      audio.addEventListener(
-        'timeupdate',
-        () => {
-          if (this.htmlAudio === audio) {
-            this.onTimeUpdateCb?.(Math.floor(audio.currentTime));
-          }
-        },
-        { signal }
-      );
-      audio.addEventListener(
-        'durationchange',
-        () => {
-          if (
-            this.htmlAudio === audio &&
-            Number.isFinite(audio.duration) &&
-            audio.duration > 0
-          ) {
-            this.onDurationChangeCb?.(Math.round(audio.duration));
-          }
-        },
-        { signal }
-      );
-      audio.addEventListener(
-        'ended',
-        () => {
-          if (this.htmlAudio === audio) {
-            this.isPlaying = false;
-            this.onEndedCb?.();
-          }
-        },
-        { signal }
-      );
-      audio.addEventListener(
-        'error',
-        () => {
-          if (this.htmlAudio === audio) {
-            this.isPlaying = false;
-            this.onErrorCb?.();
-          }
-        },
-        { signal }
-      );
-
-      this.htmlAudio = audio;
-      this.htmlAudioAbort = listenerController;
+      audio.src = mediaSrc;
+      audio.currentTime = 0;
 
       void audio.play().catch((err: unknown) => {
-        if (this.htmlAudio !== audio) return;
+        if (this.htmlAudio !== audio || !this.htmlAudioSrcActive) return;
         const errName = err instanceof DOMException ? err.name : '';
         if (errName === 'AbortError') return;
         this.isPlaying = false;
@@ -198,8 +249,9 @@ class MusicFoxAudioEngine {
   }
 
   public resume(track: Track) {
+    this.unlockFromGesture();
     if (!this.isPlaying) {
-      if ((track.audioUrl || track.videoUrl) && this.htmlAudio) {
+      if ((track.audioUrl || track.videoUrl) && this.htmlAudio && this.htmlAudioSrcActive) {
         this.isPlaying = true;
         void this.htmlAudio.play().catch((err: unknown) => {
           const errName = err instanceof DOMException ? err.name : '';
@@ -224,15 +276,9 @@ class MusicFoxAudioEngine {
   }
 
   private stopHtmlAudio() {
-    if (this.htmlAudioAbort) {
-      this.htmlAudioAbort.abort();
-      this.htmlAudioAbort = null;
-    }
+    this.htmlAudioSrcActive = false;
     if (this.htmlAudio) {
       this.htmlAudio.pause();
-      this.htmlAudio.removeAttribute('src');
-      this.htmlAudio.load();
-      this.htmlAudio = null;
     }
   }
 
